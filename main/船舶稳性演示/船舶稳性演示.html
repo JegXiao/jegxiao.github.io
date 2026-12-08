@@ -1,0 +1,1439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>船舶稳性演示 · Ship Stability</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>%E2%9A%93</text></svg>">
+<style>
+  :root{
+    --bg:#070b12; --card:#0e1623; --line:#1d2a3c; --txt:#e6edf7; --mut:#8b9bb4;
+    --acc:#4da3ff; --g:#ffb454; --b:#4dd0e1; --m:#c792ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%, #122033 0%, #070b12 62%);
+    color:var(--txt); font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{width:100%;margin:0;padding:12px 16px 20px}
+  header h1{font-size:19px;letter-spacing:.4px;margin:0;font-weight:700}
+  header h1 span{font-size:12px;color:var(--mut);font-weight:400;margin-left:8px;letter-spacing:0}
+  .sub{margin:3px 0 0;color:var(--mut);font-size:11.5px}
+  .sub b{color:#b9cbe4;font-weight:600}
+
+  /* 参数区（单行紧凑） */
+  .params{
+    margin-top:10px;background:linear-gradient(180deg,#0f1826,#0b121c);
+    border:1px solid var(--line);border-radius:12px;padding:9px 14px;
+    display:flex;flex-wrap:wrap;gap:10px 24px;align-items:flex-end;
+  }
+  .fields{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end}
+  .fields label{display:flex;flex-direction:column;gap:3px}
+  .fields em{font-style:normal;font-size:11px;color:var(--mut);white-space:nowrap}
+  .fields em span{font-size:10.5px;color:#5f7088;margin-left:3px}
+  .fields input{
+    width:88px;background:#0a1421;border:1px solid #22334c;border-radius:7px;
+    color:#e9f2ff;font:600 13px/1.1 "Segoe UI","Microsoft YaHei",sans-serif;
+    padding:6px 8px;outline:none;font-variant-numeric:tabular-nums;
+  }
+  .fields input:focus{border-color:#3f7fc4}
+  .derived{
+    display:flex;gap:16px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--mut);
+    margin-left:auto;padding-bottom:1px;
+  }
+  .derived b{color:#cfe4ff;font-weight:600;font-variant-numeric:tabular-nums;margin-left:4px}
+  .derived b.warn{color:#ffb454}
+
+  /* GM 公式（名称一行、数值一行，列对齐） */
+  .gm-form{display:flex;flex-direction:column;gap:1px}
+  .gm-row{
+    display:grid;grid-template-columns:78px 14px 62px 14px 100px 14px 62px;
+    align-items:center;justify-items:center;white-space:nowrap;
+  }
+  .gm-lab{font-size:11px;color:var(--mut)}
+  .gm-val{font-size:12.5px;font-weight:600;color:#dcebfc;font-variant-numeric:tabular-nums}
+  .gm-val .op,.gm-lab .op{color:#5f7088;font-weight:400}
+  .gm-val .ok{color:#6ee7a0}
+  .gm-val .bad{color:#ff8a6b}
+  .gm-tag{font-size:11px;color:#6ee7a0;white-space:nowrap}
+  .gm-tag.bad{color:#ff8a6b}
+
+  /* BM₀ 计算过程：真分数 + 上标，单行排列 */
+  .bm-calc{
+    display:flex;align-items:center;gap:8px;width:100%;
+    margin-top:9px;padding-top:8px;border-top:1px dashed #1c2a3e;
+    font-size:12.5px;color:#a8bcd4;white-space:nowrap;overflow-x:auto;overflow-y:hidden;
+    line-height:1.2;
+  }
+  .bm-calc .bc-term{color:#c3d3e8;font-weight:600}
+  .bm-calc .bc-op{color:#65758c}
+  .frac{display:inline-flex;flex-direction:column;align-items:stretch;line-height:1.18}
+  .frac>.num{display:flex;justify-content:center;align-items:flex-end;padding:0 6px 1px}
+  .frac>.den{display:flex;justify-content:center;align-items:flex-start;border-top:1.3px solid #9ab0c8;padding:1px 6px 0}
+  .bm-calc sup{font-size:.7em;vertical-align:super;line-height:0}
+  .bm-calc .bc-res{color:#6ee7a0;font-weight:600}
+
+  /* 预设船型 */
+  .presets{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .presets span{font-size:11px;color:var(--mut);margin-right:3px;white-space:nowrap}
+  .presets button{
+    padding:4px 9px;font-size:11px;border-radius:999px;
+    background:#0e1a2a;border:1px solid #1f3048;color:#9fb3cc;
+  }
+  .presets button:hover{border-color:#4a86c4;color:#dbe9fb}
+
+  /* 三栏舞台：浮态图 / 稳心图 / 曲线图 */
+  .stage{
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:12px;margin-top:10px;align-items:stretch;
+  }
+  @media (max-width:1000px){.stage{grid-template-columns:1fr}}
+  .card{
+    background:linear-gradient(180deg,#0f1826,#0b121c);
+    border:1px solid var(--line);border-radius:12px;padding:10px 12px 8px;
+    display:flex;flex-direction:column;min-width:0;
+  }
+  .stage>.card{height:clamp(360px,52vh,520px)}
+  .card h2{font-size:13.5px;margin:0 0 3px;font-weight:600;flex:none}
+  .card h2 .tag{font-size:11px;color:var(--mut);font-weight:400;margin-left:6px}
+  .hint{margin:0 0 8px;color:#7f90a8;font-size:11.5px;line-height:1.55;flex:none}
+  .canvas-wrap{position:relative;flex:1 1 auto;min-height:180px}
+  .canvas-wrap canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:9px;background:#0a111c}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;color:var(--mut);font-size:11px;flex:none}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .legend i.line{width:14px;height:2px;border-radius:1px}
+  .dotG{background:var(--g)} .dotB{background:var(--b)} .dotM{background:var(--m)}
+  .lnW{background:#ff8a6b} .lnB{background:var(--b)}
+
+  /* 滑块与控制条 */
+  .controls{
+    margin-top:10px;background:linear-gradient(180deg,#0f1826,#0b121c);
+    border:1px solid var(--line);border-radius:12px;padding:9px 14px;
+  }
+  .ctl{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .ctl label{font-size:12.5px;color:var(--mut)}
+  input[type=range]{flex:1 1 300px;min-width:200px;accent-color:#4da3ff;cursor:pointer}
+  .angle{font-size:21px;font-weight:700;color:#8fc8ff;min-width:118px;font-variant-numeric:tabular-nums}
+  .angle small{font-size:12px;color:var(--mut);margin-left:2px;font-weight:400}
+  .angle em{font-style:normal;font-size:12px;color:var(--mut);margin-left:5px;font-weight:400}
+  button{
+    background:#16233a;color:#cfe0f7;border:1px solid #26374f;border-radius:8px;
+    padding:6px 11px;font-size:12px;cursor:pointer;font-family:inherit;
+  }
+  button:hover{border-color:#3d5f8a}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}
+  .chip{
+    background:#0e1a2a;border:1px solid #1f3048;border-radius:999px;
+    padding:4px 11px;font-size:11.5px;color:#8fa3bd;
+  }
+  .chip b{color:#dcebfc;font-weight:600;font-variant-numeric:tabular-nums}
+  .chip b.ok{color:#6ee7a0} .chip b.bad{color:#ff8a6b}
+
+  /* 曲线栏（内部滚动） */
+  .col-curves .curve-actions{display:flex;gap:6px;flex-wrap:wrap;flex:none;margin:2px 0 6px}
+  .curve-actions button.primary{background:#16324f;border-color:#2f5f8f;color:#d8ecff}
+  .curve-actions button.primary:hover{border-color:#4a86c4}
+  .chint{min-height:0;margin:0 0 4px;font-size:11.5px;color:#ffb454;flex:none}
+  .chint:empty{display:none}
+  .curve-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:4px}
+  .empty{margin:12px 0 4px;color:#6f8098;font-size:11.5px;text-align:center}
+  .chart-card{margin-top:8px;background:#0b1420;border:1px solid #172434;border-radius:10px;padding:7px 8px 4px}
+  .chart-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11px;margin-bottom:4px}
+  .c-name{font-weight:600;color:#dbe9fb}
+  .c-badge{font-size:10px;padding:1px 7px;border-radius:999px;border:1px solid #2a3a52;color:#8fa3bd}
+  .c-badge.active{color:#6ee7a0;border-color:#2f6b4a;background:#0c2018}
+  .c-badge.saved{color:#8fc8ff;border-color:#28527c;background:#0c1a2a}
+  .c-badge.frozen{color:#c0a87a;border-color:#5a4a2a;background:#1a1508}
+  .c-params{color:#5f7088;font-size:10.5px}
+  .c-stat{margin-left:auto;color:#7f90a8;font-size:10.5px;font-variant-numeric:tabular-nums}
+  .chart-card canvas{display:block;width:100%;height:200px;border-radius:7px;background:#0a111c}
+
+  .note{
+    margin-top:10px;color:#7f90a8;font-size:11.5px;line-height:1.7;
+    background:#0b1420;border:1px solid #172434;border-left:3px solid #2b5a8a;
+    border-radius:9px;padding:8px 14px;
+  }
+  .note summary{cursor:pointer;color:#b7cbe4;font-size:12px}
+  .note p{margin:8px 0 0}
+  .note b{color:#b7cbe4}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <h1>⚓ 船舶稳性演示<span>Ship Stability Demo</span></h1>
+    <p class="sub">二维横剖面 · 坐标系：<b>X</b> 船头（垂直纸面向里）· <b>Y</b> 左舷（屏幕向左）· <b>Z</b> 向上</p>
+  </header>
+
+  <!-- 参数 -->
+  <div class="params">
+    <div class="fields">
+      <label><em>船长 L<span>m</span></em><input id="pL" type="number" value="80" min="0.5" step="1"></label>
+      <label><em>船宽 B<span>m</span></em><input id="pB" type="number" value="12" min="0.2" step="0.1"></label>
+      <label><em>船高 D<span>m</span></em><input id="pD" type="number" value="8" min="0.2" step="0.1"></label>
+      <label><em>重心高 KG<span>m（龙骨以上）</span></em><input id="pKG" type="number" value="3.8" min="0" step="0.1"></label>
+      <label><em>正浮吃水 T₀<span>m</span></em><input id="pT" type="number" value="4.5" min="0.05" step="0.1"></label>
+      <label><em>水密度 ρ<span>t/m³</span></em><input id="pRho" type="number" value="1.025" min="0.001" step="0.005"></label>
+    </div>
+    <div class="derived">
+      <span>排水体积 ∇<b id="dV">4320 m³</b></span>
+      <span>排水量 Δ<b id="dW">4428 t</b></span>
+      <div class="gm-form">
+        <div class="gm-row gm-lab">
+          <span>初稳性高 GM</span><span class="op">=</span>
+          <span>浮心高 KB</span><span class="op">+</span>
+          <span>初稳心半径 BM₀</span><span class="op">−</span>
+          <span>重心高 KG</span>
+        </div>
+        <div class="gm-row gm-val">
+          <span id="fGM" class="ok">+1.12 m</span><span class="op">=</span>
+          <span id="fKB">2.25 m</span><span class="op">+</span>
+          <span id="fBM">2.67 m</span><span class="op">−</span>
+          <span id="fKG">3.80 m</span>
+        </div>
+      </div>
+      <span id="gmTag" class="gm-tag">稳定</span>
+    </div>
+
+    <!-- BM₀ 计算过程（单行，真分数 + 上标） -->
+    <div class="bm-calc">
+      <span class="bc-term">BM₀</span>
+      <span class="bc-op">=</span>
+      <span class="frac"><span class="num">I</span><span class="den">∇</span></span>
+      <span class="bc-op">=</span>
+      <span class="frac">
+        <span class="num">
+          <span class="frac"><span class="num"><span class="tx">L·B<sup>3</sup></span></span><span class="den">12</span></span>
+        </span>
+        <span class="den">L·B·T₀</span>
+      </span>
+      <span class="bc-op">=</span>
+      <span class="frac">
+        <span class="num">
+          <span class="frac"><span class="num" id="bcNumI"><span class="tx">80×12<sup>3</sup></span></span><span class="den">12</span></span>
+        </span>
+        <span class="den" id="bcDenV">80×12×4.5</span>
+      </span>
+      <span class="bc-op">=</span>
+      <span class="frac">
+        <span class="num" id="bcI"><span class="tx">11520 m<sup>4</sup></span></span>
+        <span class="den" id="bcV"><span class="tx">4320 m<sup>3</sup></span></span>
+      </span>
+      <span class="bc-op">=</span>
+      <span class="bc-res" id="bcBM">2.67 m</span>
+    </div>
+    <div class="presets" id="presets">
+      <span>预设船型</span>
+      <button type="button" data-preset="bulk">散货船</button>
+      <button type="button" data-preset="container">集装箱船</button>
+      <button type="button" data-preset="tanker">油轮</button>
+      <button type="button" data-preset="fishing">渔船</button>
+      <button type="button" data-preset="barge">内河驳船</button>
+      <button type="button" data-preset="yacht">游艇</button>
+    </div>
+  </div>
+
+  <!-- 三栏：浮态图 / 稳心图 / 曲线 -->
+  <div class="stage">
+
+    <section class="card">
+      <h2>① 浮态图<span class="tag">水面固定 · 船体横倾</span></h2>
+      <p class="hint">船体绕重心转动，按“排水体积不变”自动升降。</p>
+      <div class="canvas-wrap"><canvas id="cvFloat"></canvas></div>
+      <div class="legend">
+        <span><i class="dotG"></i>G 重心</span>
+        <span><i class="dotB"></i>B 浮心</span>
+        <span><i class="lnW"></i>重力线</span>
+        <span><i class="lnB"></i>浮力线</span>
+        <span><i class="line" style="background:#c792ff"></i>GZ</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>② 稳心图<span class="tag">船体固定 · 水线倾斜</span></h2>
+      <p class="hint">水线相对初始水线面倾斜 φ；浮力作用线与船中线交于稳心 M。</p>
+      <div class="canvas-wrap"><canvas id="cvMeta"></canvas></div>
+      <div class="legend">
+        <span><i class="dotG"></i>G 重心</span>
+        <span><i class="dotB"></i>B 浮心</span>
+        <span><i class="dotM"></i>M 稳心</span>
+        <span><i class="lnB"></i>浮力线</span>
+      </div>
+    </section>
+
+    <section class="card col-curves">
+      <h2>③ 稳性曲线<span class="tag">手动描点 · |φ| 左右合并</span></h2>
+      <div class="curve-actions">
+        <button id="btnNewCurve" class="primary" type="button">＋ 新建曲线并开始绘制</button>
+        <button id="btnSaveCurve" type="button">保存当前曲线</button>
+        <button id="btnClearCurves" type="button">清空全部</button>
+      </div>
+      <p id="curveHint" class="chint"></p>
+      <div id="chartList" class="curve-scroll">
+        <p id="curveEmpty" class="empty">尚无曲线：点「新建曲线并开始绘制」，再拖滑块描点。</p>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="controls">
+    <div class="ctl">
+      <label for="heel">横倾角</label>
+      <input id="heel" type="range" min="-90" max="90" step="0.5" value="0">
+      <div class="angle"><span id="angVal">0.0</span><small>°</small><em id="angDir">正浮</em></div>
+      <button id="reset" type="button">回正</button>
+    </div>
+    <div class="chips">
+      <span class="chip">最大吃水 <b id="cDraft">4.50 m</b></span>
+      <span class="chip">浮心 Y <b id="cBy">0.00 m</b></span>
+      <span class="chip">浮心 Z <b id="cBz">−2.25 m</b></span>
+      <span class="chip">力臂 GZ <b id="cGz">0.00 m</b></span>
+      <span class="chip">重心水线高 <b id="cHg">0.00 m</b></span>
+    </div>
+  </div>
+
+  <details class="note">
+    <summary>模型说明（点开）</summary>
+    <p>
+      模型：等截面箱型船（矩形横剖面 B×D），重心 G 位于龙骨基线以上 <b>KG</b>。正浮吃水 T₀
+      决定排水体积 <b>∇ = L·B·T₀</b>，排水量 Δ = ∇·ρ。横倾时保持排水体积不变，反解水线位置
+      ——重心横向（Y）不动，垂向（Z）随浮态升降。浮心 B 取水下截面多边形的形心；稳心图中船体摆正、
+      水线倾斜，浮力作用线与船中线的交点即稳心 M（大倾角时为假稳心，小角度时才等于初稳心，
+      初稳性高 GM = T₀/2 + B²/(12T₀) − KG）。读数值：BM₀ = B²/(12T₀) 为初稳心半径（定值）；
+      浮态图右下角为当前回复力臂 GZ；稳性图右下角为当前稳心高 GM（M 与 G 的高差）与稳心半径 BM = |MB|
+      （大倾角下 M 为假稳心，二者随倾角变化）。
+    </p>
+    <p>
+      曲线：拖动横倾角滑块时按 |φ| 记录静稳性 L，左右倾合并为同一点；两条曲线共用同一纵轴与零点
+      （L 以 m、L_d 以 m·rad 计）。动稳性 L_d = ∫L dφ 由描点积分得到，在稳性消失点（L=0）处达到最大值，
+      此后静稳性转负、积分随之回落。本页只做静水静力几何，不含横摇惯性、阻尼与真实船体型线。
+    </p>
+  </details>
+
+</div>
+
+<script>
+'use strict';
+
+const D2R = Math.PI / 180;
+const el = id => document.getElementById(id);
+
+/* ================= 模型参数 ================= */
+const P = { L: 80, B: 12, D: 8, KG: 3.8, T0: 4.5, rho: 1.025 };
+
+/* ================= 几何工具 ================= */
+function rotPt(p, phi){
+  const c = Math.cos(phi), s = Math.sin(phi);
+  return { x: p.x * c + p.z * s, z: -p.x * s + p.z * c };
+}
+
+// 保留 f(p) <= 0 的部分
+function clipPoly(f, poly){
+  const out = [];
+  const n = poly.length;
+  for (let i = 0; i < n; i++){
+    const p = poly[i], q = poly[(i + 1) % n];
+    const fp = f(p), fq = f(q);
+    const pin = fp <= 0, qin = fq <= 0;
+    if (pin) out.push(p);
+    if (pin !== qin){
+      const t = fp / (fp - fq);
+      out.push({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t });
+    }
+  }
+  return out;
+}
+
+function centroid(poly){
+  let a2 = 0, cx = 0, cz = 0;
+  for (let i = 0; i < poly.length; i++){
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const cr = p.x * q.z - q.x * p.z;
+    a2 += cr;
+    cx += (p.x + q.x) * cr;
+    cz += (p.z + q.z) * cr;
+  }
+  if (Math.abs(a2) < 1e-12) return { x: 0, z: 0, area: 0 };
+  const a = a2 / 2;
+  return { x: cx / (6 * a), z: cz / (6 * a), area: Math.abs(a) };
+}
+
+/* ================= 浮态求解 ================= */
+// 求给定横倾角下的浮态：水线到 G 的垂向距离 hG（世界），及其水下多边形、浮心
+function heelState(phi){
+  const sn = Math.sin(phi), cs = Math.cos(phi);
+  const nx = -sn, nz = cs;              // 世界“向上”在船体坐标中的方向
+
+  const rect = [
+    { x:  P.B / 2, z: -P.KG },          // 龙骨右
+    { x:  P.B / 2, z: P.D - P.KG },     // 甲板右
+    { x: -P.B / 2, z: P.D - P.KG },     // 甲板左
+    { x: -P.B / 2, z: -P.KG },          // 龙骨左
+  ];
+  const A0 = P.B * P.T0;                // 目标水下面积（排水体积/船长）
+
+  const fFor = h => (p => nx * p.x + nz * p.z + h);
+  const areaAt = h => centroid(clipPoly(fFor(h), rect)).area;
+
+  // A(h) 随 h 单调递减，二分求解
+  let lo = -4 * (P.B + P.D), hi = 4 * (P.B + P.D);
+  for (let i = 0; i < 44; i++){
+    const mid = (lo + hi) / 2;
+    if (areaAt(mid) > A0) lo = mid; else hi = mid;
+  }
+  const hG = (lo + hi) / 2;
+
+  const subLocal = clipPoly(fFor(hG), rect);
+  const B_local = centroid(subLocal);
+
+  const toWorld = p => {
+    const r = rotPt(p, phi);
+    return { x: r.x, z: r.z + hG };
+  };
+  const hullWorld = rect.map(toWorld);
+  const subWorld = subLocal.map(toWorld);
+  const B_world = centroid(subWorld);
+
+  let zmin = Infinity, zmax = -Infinity;
+  hullWorld.forEach(p => {
+    if (p.z < zmin) zmin = p.z;
+    if (p.z > zmax) zmax = p.z;
+  });
+
+  return { phi, sn, cs, hG, subLocal, subWorld, hullWorld, B_local, B_world, zmin, zmax };
+}
+
+// 稳心：浮力作用线与船中线 (x = 0) 的交点
+function metacenter(st){
+  const sn = st.sn, cs = st.cs;
+  if (Math.abs(sn) < 1e-7){
+    // 正浮极限：BM = I / V = B² / (12 T₀)
+    return { x: 0, z: st.B_local.z + (P.B * P.B) / (12 * Math.max(P.T0, 1e-6)) };
+  }
+  return { x: 0, z: st.B_local.z + st.B_local.x * cs / sn };
+}
+
+/* ================= 绘图工具 ================= */
+const C = {
+  hullFill : 'rgba(208,224,245,0.05)',
+  hullLine : 'rgba(178,199,226,0.95)',
+  subFill  : 'rgba(70,152,255,0.30)',
+  subLine  : 'rgba(126,196,255,0.90)',
+  waterline: 'rgba(126,196,255,0.95)',
+  center   : 'rgba(150,176,214,0.38)',
+  G: '#ffb454', B: '#4dd0e1', M: '#c792ff',
+  W: '#ff8a6b', D: '#4dd0e1', lever: '#c792ff',
+  axis: 'rgba(148,174,210,0.62)',
+};
+
+function drawPoly(ctx, pts, fill, stroke, lw){
+  if (!pts.length) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  if (fill){ ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1.5; ctx.stroke(); }
+}
+
+function dashLine(ctx, a, b, color, lw, pattern){
+  ctx.save();
+  ctx.setLineDash(pattern || [6, 5]);
+  ctx.strokeStyle = color; ctx.lineWidth = lw || 1.2;
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  ctx.restore();
+}
+
+function arrow(ctx, a, b, color, lw, head){
+  const h = head || 10;
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  ctx.strokeStyle = color; ctx.lineWidth = lw || 2.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(b[0], b[1]);
+  ctx.lineTo(b[0] - h * Math.cos(ang - 0.42), b[1] - h * Math.sin(ang - 0.42));
+  ctx.lineTo(b[0] - h * Math.cos(ang + 0.42), b[1] - h * Math.sin(ang + 0.42));
+  ctx.closePath(); ctx.fill();
+}
+
+function dot(ctx, s, color, r){
+  ctx.beginPath(); ctx.arc(s[0], s[1], r || 5, 0, Math.PI * 2);
+  ctx.fillStyle = color; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(8,14,24,0.9)'; ctx.stroke();
+}
+
+function halo(ctx, x, y, text, color, align, size, weight){
+  ctx.font = (weight || '600') + ' ' + (size || 12.5) + 'px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(6,10,18,0.9)';
+  ctx.lineWidth = 3.5;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+function triad(V){
+  const ctx = V.ctx;
+  const w = 96, h = 76, x0 = 12, y0 = V.H - h - 12;
+  ctx.save();
+  ctx.fillStyle = 'rgba(8,14,24,0.55)';
+  if (ctx.roundRect){
+    ctx.beginPath(); ctx.roundRect(x0, y0, w, h, 10); ctx.fill();
+  } else {
+    ctx.fillRect(x0, y0, w, h);
+  }
+  const ox = x0 + 27, oy = y0 + h - 22, L = 24;
+  arrow(ctx, [ox, oy], [ox - L, oy], C.axis, 1.3, 7);
+  arrow(ctx, [ox, oy], [ox, oy - L], C.axis, 1.3, 7);
+  ctx.font = '600 11px "Segoe UI",sans-serif';
+  ctx.fillStyle = C.axis; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('Y', ox - L - 8, oy + 1);
+  ctx.fillText('Z', ox, oy - L - 9);
+  const cx = x0 + w - 27, cy = oy - 7;
+  ctx.beginPath(); ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+  ctx.strokeStyle = C.axis; ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - 4.6, cy - 4.6); ctx.lineTo(cx + 4.6, cy + 4.6);
+  ctx.moveTo(cx + 4.6, cy - 4.6); ctx.lineTo(cx - 4.6, cy + 4.6);
+  ctx.stroke();
+  ctx.fillText('X', cx, cy - 17);
+  ctx.restore();
+}
+
+/* ================= 视图 ================= */
+function makeView(cv){
+  const V = { cv, ctx: cv.getContext('2d'), W: 0, H: 0, s: 1, ox: 0, oy: 0 };
+  V.measure = function(){
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const r = cv.getBoundingClientRect();
+    V.W = Math.max(260, Math.round(r.width));
+    V.H = Math.max(260, Math.round(r.height));
+    cv.width = Math.round(V.W * dpr);
+    cv.height = Math.round(V.H * dpr);
+    V.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  V.p = (x, z) => [V.ox + x * V.s, V.oy - z * V.s];
+  return V;
+}
+
+const viewL = makeView(el('cvFloat'));
+const viewR = makeView(el('cvMeta'));
+
+let BOUNDS_L = { xmin: -1, xmax: 1, zmin: -1, zmax: 1 };
+let BOUNDS_R = { xmin: -1, xmax: 1, zmin: -1, zmax: 1 };
+
+function padBox(b){
+  const mw = (b.xmax - b.xmin) * 0.05 + 0.05;
+  const mh = (b.zmax - b.zmin) * 0.10 + 0.05;
+  return { xmin: b.xmin - mw, xmax: b.xmax + mw, zmin: b.zmin - mh, zmax: b.zmax + mh };
+}
+
+function computeBounds(){
+  // 左图：所有倾角下的船体极端位置
+  const L = { xmin: 0, xmax: 0, zmin: 0, zmax: 0 };
+  // 右图：直立船体 + 各倾角下的稳心 M
+  const R = { xmin: 0, xmax: 0, zmin: 0, zmax: 0 };
+  const hull = [
+    { x:  P.B / 2, z: -P.KG }, { x:  P.B / 2, z: P.D - P.KG },
+    { x: -P.B / 2, z: P.D - P.KG }, { x: -P.B / 2, z: -P.KG },
+  ];
+  hull.forEach(p => {
+    if (p.x < R.xmin) R.xmin = p.x;
+    if (p.x > R.xmax) R.xmax = p.x;
+    if (p.z < R.zmin) R.zmin = p.z;
+    if (p.z > R.zmax) R.zmax = p.z;
+  });
+
+  for (let d = -90; d <= 90; d += 3){
+    const st = heelState(d * D2R);
+    st.hullWorld.forEach(p => {
+      if (p.x < L.xmin) L.xmin = p.x;
+      if (p.x > L.xmax) L.xmax = p.x;
+      if (p.z < L.zmin) L.zmin = p.z;
+      if (p.z > L.zmax) L.zmax = p.z;
+    });
+    if (st.hG < L.zmin) L.zmin = st.hG;
+    if (st.hG > L.zmax) L.zmax = st.hG;
+
+    const M = metacenter(st);
+    if (M.z < R.zmin) R.zmin = M.z;
+    if (M.z > R.zmax) R.zmax = M.z;
+  }
+  return { L: padBox(L), R: padBox(R) };
+}
+
+function fitScale(V, b){
+  const w = b.xmax - b.xmin;
+  const h = b.zmax - b.zmin;
+  return Math.min(V.W * 0.95 / w, V.H * 0.95 / h);
+}
+
+function applyScale(V, b, s){
+  const w = b.xmax - b.xmin;
+  const h = b.zmax - b.zmin;
+  V.s  = s;
+  V.ox = (V.W - w * V.s) / 2 - b.xmin * V.s;
+  V.oy = (V.H - h * V.s) / 2 + b.zmax * V.s;
+}
+
+function layoutViews(){
+  viewL.measure();
+  viewR.measure();
+  const B = computeBounds();
+  BOUNDS_L = B.L;
+  BOUNDS_R = B.R;
+  // 两图共用同一比例尺，保证同一艘船在两图中大小一致
+  const s = Math.min(fitScale(viewL, BOUNDS_L), fitScale(viewR, BOUNDS_R));
+  applyScale(viewL, BOUNDS_L, s);
+  applyScale(viewR, BOUNDS_R, s);
+}
+
+/* ================= ① 浮态图 ================= */
+function drawFloat(st){
+  const V = viewL, ctx = V.ctx, W = V.W, H = V.H;
+  ctx.clearRect(0, 0, W, H);
+
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a111d'); bg.addColorStop(1, '#0c1727');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  const wy = V.p(0, 0)[1];
+  const wg = ctx.createLinearGradient(0, wy, 0, H);
+  wg.addColorStop(0, 'rgba(48,128,220,0.30)');
+  wg.addColorStop(1, 'rgba(26,74,140,0.05)');
+  ctx.fillStyle = wg; ctx.fillRect(0, wy, W, H - wy);
+
+  // 船体与水下部分
+  drawPoly(ctx, st.hullWorld.map(p => V.p(p.x, p.z)), C.hullFill, C.hullLine, 2.2);
+  if (st.subWorld.length > 2)
+    drawPoly(ctx, st.subWorld.map(p => V.p(p.x, p.z)), C.subFill, C.subLine, 1.6);
+
+  // 水线
+  ctx.strokeStyle = C.waterline; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(0, wy + 0.5); ctx.lineTo(W, wy + 0.5); ctx.stroke();
+  halo(ctx, 12, wy - 13, '水线 WL', 'rgba(150,200,245,0.9)', 'left', 11.5, '500');
+
+  const G = { x: 0, z: st.hG };
+  const B = st.B_world;
+  const Gs = V.p(G.x, G.z), Bs = V.p(B.x, B.z);
+
+  // 船中线
+  const dir = { x: st.sn, z: st.cs };
+  const halfDiag = 0.5 * Math.hypot(P.B, P.D);
+  dashLine(ctx,
+    V.p(G.x - dir.x * halfDiag * 1.05, G.z - dir.z * halfDiag * 1.05),
+    V.p(G.x + dir.x * halfDiag * 1.05, G.z + dir.z * halfDiag * 1.05),
+    C.center, 1.2, [5, 6]);
+  const cTop = V.p(G.x + dir.x * halfDiag * 0.92, G.z + dir.z * halfDiag * 0.92);
+  halo(ctx, cTop[0] + 8, cTop[1], '船中线', 'rgba(160,182,210,0.85)', 'left', 11, '500');
+
+  // 作用线（竖直贯穿）
+  dashLine(ctx, [Gs[0], 0], [Gs[0], H], 'rgba(255,138,107,0.26)', 1.1, [4, 5]);
+  dashLine(ctx, [Bs[0], 0], [Bs[0], H], 'rgba(77,208,225,0.26)', 1.1, [4, 5]);
+
+  // 力矢量（屏幕定长，不与尺度相关）
+  arrow(ctx, Gs, [Gs[0], Gs[1] + 92], C.W, 2.8);
+  arrow(ctx, Bs, [Bs[0], Bs[1] - 92], C.D, 2.8);
+
+  // 横倾角弧
+  if (Math.abs(st.phi) > 0.008){
+    const r = 62;
+    const a0 = -Math.PI / 2, a1 = a0 + st.phi;
+    ctx.strokeStyle = 'rgba(255,180,84,0.55)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(Gs[0], Gs[1], r, a0, a1, st.phi < 0); ctx.stroke();
+    const am = (a0 + a1) / 2;
+    halo(ctx, Gs[0] + Math.cos(am) * (r + 16), Gs[1] + Math.sin(am) * (r + 16),
+         'φ', C.G, 'center', 12, '600');
+  }
+
+  // 力臂 GZ（画在 B 点下方，避开 G/B 标签）
+  const gzPx = Math.abs(Bs[0] - Gs[0]);
+  if (gzPx > 4){
+    const yd = Math.min(H - 34, Bs[1] + 62);
+    const a1 = [Gs[0], yd], a2 = [Bs[0], yd];
+    arrow(ctx, a1, a2, C.lever, 1.4, 7);
+    arrow(ctx, a2, a1, C.lever, 1.4, 7);
+    halo(ctx, (a1[0] + a2[0]) / 2, yd - 14, '力臂 GZ', C.lever, 'center', 11, '600');
+  }
+
+  // 点与标签
+  dot(ctx, Gs, C.G, 5);
+  dot(ctx, Bs, C.B, 5);
+  halo(ctx, Gs[0] + 12, Gs[1] - 13, 'G 重心', C.G, 'left', 12.5, '600');
+  halo(ctx, Bs[0] + 12, Bs[1] + 14, 'B 浮心', C.B, 'left', 12.5, '600');
+  halo(ctx, Gs[0] - 10, H - 16, 'W 重力', C.W, 'right', 12, '600');
+  halo(ctx, Bs[0] + 10, 14, 'Δ 浮力', C.D, 'left', 12, '600');
+
+  // 回复力臂读数（实时）
+  const gzLever = st.phi === 0 ? 0 : Math.sign(st.phi) * st.B_world.x;
+  const gzTxt = Math.abs(gzLever) < 0.005
+    ? '回复力臂 GZ  0.00 m'
+    : '回复力臂 GZ  ' + (gzLever > 0 ? '+' : '−') + Math.abs(gzLever).toFixed(2) +
+      ' m' + (gzLever > 0 ? '（回复）' : '（倾覆）');
+  halo(ctx, W - 12, H - 16, gzTxt,
+       Math.abs(gzLever) < 0.005 ? 'rgba(160,182,210,0.85)' : (gzLever > 0 ? '#6ee7a0' : '#ff8a6b'),
+       'right', 11.5, '600');
+
+  triad(V);
+}
+
+/* ================= ② 稳心图（船体固定） ================= */
+function drawMeta(st){
+  const V = viewR, ctx = V.ctx, W = V.W, H = V.H;
+  ctx.clearRect(0, 0, W, H);
+
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a111d'); bg.addColorStop(1, '#0c1727');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  const sn = st.sn, cs = st.cs;
+  const nx = -sn, nz = cs;
+  const f = p => nx * p.x + nz * p.z + st.hG;
+
+  // 水面（覆盖整个视图）
+  const big = [
+    { x: BOUNDS_R.xmin, z: BOUNDS_R.zmin }, { x: BOUNDS_R.xmax, z: BOUNDS_R.zmin },
+    { x: BOUNDS_R.xmax, z: BOUNDS_R.zmax }, { x: BOUNDS_R.xmin, z: BOUNDS_R.zmax },
+  ];
+  const water = clipPoly(f, big);
+  const wg = ctx.createLinearGradient(0, 0, 0, H);
+  wg.addColorStop(0, 'rgba(48,128,220,0.28)');
+  wg.addColorStop(1, 'rgba(26,74,140,0.07)');
+  ctx.fillStyle = wg;
+  ctx.beginPath();
+  for (let i = 0; i < water.length; i++){
+    const s = V.p(water[i].x, water[i].z);
+    if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]);
+  }
+  ctx.closePath(); ctx.fill();
+
+  // 船体
+  const hull = [
+    { x:  P.B / 2, z: -P.KG }, { x:  P.B / 2, z: P.D - P.KG },
+    { x: -P.B / 2, z: P.D - P.KG }, { x: -P.B / 2, z: -P.KG },
+  ];
+  drawPoly(ctx, hull.map(p => V.p(p.x, p.z)), C.hullFill, C.hullLine, 2.2);
+
+  const sub = clipPoly(f, hull);
+  if (sub.length > 2) drawPoly(ctx, sub.map(p => V.p(p.x, p.z)), C.subFill, C.subLine, 1.6);
+  const B = st.B_local;
+  const M = metacenter(st);
+
+  // 水线
+  const Q = { x: -st.hG * nx, z: -st.hG * nz };
+  const Lline = 2.2 * Math.max(BOUNDS_R.xmax - BOUNDS_R.xmin, BOUNDS_R.zmax - BOUNDS_R.zmin);
+  const w1 = V.p(Q.x - cs * Lline, Q.z - sn * Lline);
+  const w2 = V.p(Q.x + cs * Lline, Q.z + sn * Lline);
+  ctx.strokeStyle = C.waterline; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(w1[0], w1[1]); ctx.lineTo(w2[0], w2[1]); ctx.stroke();
+
+  // 沿水线找一个可见点放标签
+  const hits = [];
+  [[BOUNDS_R.xmin, 'x'], [BOUNDS_R.xmax, 'x'], [BOUNDS_R.zmin, 'z'], [BOUNDS_R.zmax, 'z']].forEach(([v, kind]) => {
+    let t;
+    if (kind === 'x'){
+      if (Math.abs(cs) < 1e-9) return;
+      t = (v - Q.x) / cs;
+    } else {
+      if (Math.abs(sn) < 1e-9) return;
+      t = (v - Q.z) / sn;
+    }
+    const p = { x: Q.x + cs * t, z: Q.z + sn * t };
+    if (p.x >= BOUNDS_R.xmin - 1e-6 && p.x <= BOUNDS_R.xmax + 1e-6 &&
+        p.z >= BOUNDS_R.zmin - 1e-6 && p.z <= BOUNDS_R.zmax + 1e-6) hits.push(p);
+  });
+  if (hits.length){
+    hits.sort((a, b) => a.x - b.x);
+    const p = hits[0];
+    const sP = V.p(p.x, p.z);
+    halo(ctx, sP[0] + 10, sP[1] - 13, '水线 WL', 'rgba(150,200,245,0.9)', 'left', 11.5, '500');
+  }
+
+  // 船中线 = 重力作用线
+  dashLine(ctx, V.p(0, BOUNDS_R.zmin), V.p(0, BOUNDS_R.zmax), C.center, 1.2, [5, 6]);
+  halo(ctx, V.p(0, BOUNDS_R.zmax)[0] + 9, V.p(0, BOUNDS_R.zmax)[1] + 14,
+       '船中线（重力作用线）', 'rgba(160,182,210,0.9)', 'left', 11, '500');
+
+  // 初始水线面（φ=0 时的水线）与倾角：参考线与量角顶点都在初始水线面高度
+  const zWL0 = P.T0 - P.KG;                       // 船体坐标中初始水线面的高度
+  dashLine(ctx, V.p(BOUNDS_R.xmin, zWL0), V.p(BOUNDS_R.xmax, zWL0),
+           'rgba(150,176,214,0.28)', 1.1, [4, 6]);
+  const lw = V.p(BOUNDS_R.xmin, zWL0);
+  halo(ctx, lw[0] + 8, lw[1] + 12, '初始水线面', 'rgba(150,176,214,0.65)', 'left', 10.5, '500');
+
+  if (Math.abs(st.phi) > 0.008 && Math.abs(st.sn) > 1e-6){
+    // 初始水线面与当前水线的交点，作为量角顶点
+    const xi = (zWL0 * st.cs + st.hG) / st.sn;
+    const c = V.p(xi, zWL0), r = 56;
+    const a0 = Math.min(0, -st.phi), a1 = Math.max(0, -st.phi);
+    ctx.strokeStyle = 'rgba(255,180,84,0.5)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(c[0], c[1], r, a0, a1, false); ctx.stroke();
+    const am = (a0 + a1) / 2;
+    halo(ctx, c[0] + Math.cos(am) * (r + 15), c[1] + Math.sin(am) * (r + 15),
+         'φ', C.G, 'center', 12, '600');
+  }
+
+  // 浮力作用线
+  const n = { x: nx, z: nz };
+  const ext = 0.5 * Math.hypot(P.B, P.D) * 1.15;
+  dashLine(ctx,
+    V.p(B.x - n.x * ext, B.z - n.z * ext),
+    V.p(B.x + n.x * ext, B.z + n.z * ext),
+    'rgba(77,208,225,0.35)', 1.2, [4, 5]);
+  const Bs = V.p(B.x, B.z);
+  arrow(ctx, Bs, [Bs[0] + n.x * 92, Bs[1] - n.z * 92], C.D, 2.8);
+
+  // 点与标签
+  const Gs = V.p(0, 0), Ms = V.p(M.x, M.z);
+  dot(ctx, Gs, C.G, 5);
+  dot(ctx, Bs, C.B, 5);
+  dot(ctx, Ms, C.M, 5.5);
+  halo(ctx, Gs[0] + 13, Gs[1] - 13, 'G', C.G, 'left', 13, '700');
+  halo(ctx, Bs[0] + 13, Bs[1] + 13, 'B', C.B, 'left', 13, '700');
+  halo(ctx, Ms[0] - 13, Ms[1] + 4, 'M 稳心', C.M, 'right', 13, '700');
+
+  // 稳心高 / 稳心半径（实时）
+  const BMv = Math.hypot(M.x - B.x, M.z - B.z);
+  const GMv = M.z;                        // G 位于船体坐标原点
+  halo(ctx, W - 12, H - 44,
+       '稳心高 GM  ' + (GMv >= 0 ? '+' : '−') + Math.abs(GMv).toFixed(2) + ' m',
+       GMv >= 0 ? '#6ee7a0' : '#ff8a6b', 'right', 11.5, '600');
+  halo(ctx, W - 12, H - 26,
+       '稳心半径 BM  ' + BMv.toFixed(2) + ' m', '#c792ff', 'right', 11.5, '600');
+
+  triad(V);
+}
+
+/* ================= 读数 ================= */
+function fixed(v, d){
+  const eps = 0.5 * Math.pow(10, -d);
+  return (v < -eps ? '−' : '') + Math.abs(v).toFixed(d);
+}
+
+function updateReadout(st, deg){
+  const vol = P.L * P.B * P.T0;
+  const disp = vol * P.rho;
+  const KB = P.T0 / 2;
+  const BM0 = (P.B * P.B) / (12 * P.T0);
+  const GM = KB + BM0 - P.KG;
+
+  el('fKB').textContent = KB.toFixed(2) + ' m';
+  el('fBM').textContent = BM0.toFixed(2) + ' m';
+  el('fKG').textContent = P.KG.toFixed(2) + ' m';
+  const gmEl = el('fGM');
+  gmEl.textContent = (GM >= 0 ? '+' : '−') + Math.abs(GM).toFixed(2) + ' m';
+  gmEl.className = GM >= 0 ? 'ok' : 'bad';
+  const gmTag = el('gmTag');
+  gmTag.textContent = GM >= 0 ? '稳定' : '不稳定';
+  gmTag.className = 'gm-tag' + (GM >= 0 ? '' : ' bad');
+
+  el('dV').textContent = vol >= 1000 ? vol.toFixed(0) + ' m³' : vol.toFixed(1) + ' m³';
+  el('dW').textContent = disp >= 1000 ? disp.toFixed(0) + ' t' : disp.toFixed(1) + ' t';
+
+  // BM₀ 计算过程：I / ∇
+  const q = v => String(Math.round(v * 100) / 100);
+  const Ixx = (P.L * Math.pow(P.B, 3)) / 12;
+  el('bcNumI').innerHTML = '<span class="tx">' + q(P.L) + '×' + q(P.B) + '<sup>3</sup></span>';
+  el('bcDenV').textContent = q(P.L) + '×' + q(P.B) + '×' + q(P.T0);
+  el('bcI').innerHTML = '<span class="tx">' + q(Ixx) + ' m<sup>4</sup></span>';
+  el('bcV').innerHTML = '<span class="tx">' + q(vol) + ' m<sup>3</sup></span>';
+  el('bcBM').textContent = (Ixx / vol).toFixed(2) + ' m';
+
+  el('angVal').textContent = Math.abs(deg).toFixed(1);
+  el('angDir').textContent = Math.abs(deg) < 0.05 ? '正浮' : (deg > 0 ? '右倾' : '左倾');
+  el('cDraft').textContent = fixed(-st.zmin, 2) + ' m';
+  el('cBy').textContent = fixed(-st.B_world.x, 2) + ' m';
+  el('cBz').textContent = fixed(st.B_world.z, 2) + ' m';
+  el('cHg').textContent = fixed(st.hG, 2) + ' m';
+
+  const gz = Math.abs(st.B_world.x);
+  const gzEl = el('cGz');
+  if (Math.abs(deg) < 0.05){
+    gzEl.textContent = '0.00 m';
+    gzEl.className = '';
+  } else {
+    const righting = st.phi * st.B_world.x > 0;
+    gzEl.textContent = gz.toFixed(2) + ' m（' + (righting ? '回复' : '倾覆') + '）';
+    gzEl.className = righting ? 'ok' : 'bad';
+  }
+}
+
+/* ================= 静稳性 / 动稳性曲线 ================= */
+const CURVE_KEY = 'shipStabilityCurves_v1';
+let charts = [];
+let chartSeq = 0;
+let saveTimer = 0, hintTimer = 0;
+
+function snapshotParams(){
+  return { B: P.B, D: P.D, KG: P.KG, T0: P.T0 };
+}
+
+function flashHint(text){
+  const h = el('curveHint');
+  h.textContent = text || '';
+  clearTimeout(hintTimer);
+  if (text) hintTimer = setTimeout(() => { h.textContent = ''; }, 7000);
+}
+
+function makeChartEl(ch){
+  const card = document.createElement('div');
+  card.className = 'chart-card';
+  card.innerHTML =
+    '<div class="chart-head">' +
+      '<span class="c-name"></span>' +
+      '<span class="c-badge"></span>' +
+      '<span class="c-params"></span>' +
+      '<span class="c-stat"></span>' +
+    '</div>';
+  const cv = document.createElement('canvas');
+  card.appendChild(cv);
+  ch.card = card; ch.cv = cv; ch.ctx = cv.getContext('2d');
+  ch.nameEl = card.querySelector('.c-name');
+  ch.badgeEl = card.querySelector('.c-badge');
+  ch.paramsEl = card.querySelector('.c-params');
+  ch.statEl = card.querySelector('.c-stat');
+  el('chartList').appendChild(card);
+  return ch;
+}
+
+function measureChart(ch){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const r = ch.cv.getBoundingClientRect();
+  ch.W = Math.max(320, Math.round(r.width));
+  ch.H = Math.max(200, Math.round(r.height));
+  ch.cv.width = Math.round(ch.W * dpr);
+  ch.cv.height = Math.round(ch.H * dpr);
+  ch.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function niceScale(lo, hi){
+  if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1; }
+  if (hi - lo < 1e-6) hi = lo + 1;
+  const raw = (hi - lo) / 4;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / mag;
+  const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
+  return { lo: Math.floor(lo / step) * step, hi: Math.ceil(hi / step) * step, step };
+}
+
+// 动稳性：L_d(φ) = ∫ L dφ（φ 取弧度），恒从原点 (0,0) 起
+function dynamicCurve(pts){
+  const out = [[0, 0]];
+  let acc = 0, prev = null;
+  for (let i = 0; i < pts.length; i++){
+    const a = pts[i][0], l = pts[i][1];
+    if (!prev) acc += (0 + l) / 2 * (a * D2R);
+    else acc += (prev[1] + l) / 2 * ((a - prev[0]) * D2R);
+    out.push([a, acc]);
+    prev = [a, l];
+  }
+  return out;
+}
+
+const fmtTick = v => Math.abs(v) < 1e-9 ? '0' : (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1));
+
+function drawChart(ch){
+  if (!ch.W) measureChart(ch);
+  const ctx = ch.ctx, W = ch.W, H = ch.H;
+  ctx.clearRect(0, 0, W, H);
+
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a111d'); bg.addColorStop(1, '#0c1727');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  const padL = 48, padR = 18, padT = 30, padB = 38;
+  const pw = W - padL - padR, ph = H - padT - padB;
+
+  const keys = Object.keys(ch.pts).map(Number).sort((a, b) => a - b);
+  const rec = keys.map(k => [k / 10, ch.pts[k]]);
+  const pts = rec;                       // 静稳性只画真实描到的点
+  const dyn = dynamicCurve(rec);         // 动稳性按定义从 (0,0) 起画
+
+  // 纵轴范围：静稳性与动稳性共用同一尺度、同一零点（动稳性数值单位 m·rad，量级与 L 相当）
+  let vlo = 0, vhi = 0;
+  pts.forEach(p => { if (p[1] < vlo) vlo = p[1]; if (p[1] > vhi) vhi = p[1]; });
+  dyn.forEach(p => { if (p[1] < vlo) vlo = p[1]; if (p[1] > vhi) vhi = p[1]; });
+  if (vhi - vlo < 0.4){ vhi = Math.max(vhi, 0.4); vlo = Math.min(vlo, 0); }
+  const pv = (vhi - vlo) * 0.15;
+  const sy = niceScale(vlo < 0 ? vlo - pv : 0, vhi > 0 ? vhi + pv : 0);
+
+  const PX = a => padL + (a / 90) * pw;
+  const Y  = v => padT + ph - ((v - sy.lo) / (sy.hi - sy.lo)) * ph;
+
+  // 网格
+  ctx.strokeStyle = 'rgba(150,175,210,0.08)';
+  ctx.lineWidth = 1;
+  for (let a = 0; a <= 90; a += 15){
+    ctx.beginPath(); ctx.moveTo(PX(a), padT); ctx.lineTo(PX(a), padT + ph); ctx.stroke();
+  }
+  const nY = Math.round((sy.hi - sy.lo) / sy.step);
+  for (let i = 0; i <= nY; i++){
+    const y = Y(sy.lo + i * sy.step);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+  }
+
+  // 零线
+  if (sy.lo <= 0 && sy.hi >= 0){
+    ctx.strokeStyle = 'rgba(150,175,210,0.38)';
+    ctx.beginPath(); ctx.moveTo(padL, Y(0)); ctx.lineTo(padL + pw, Y(0)); ctx.stroke();
+  }
+
+  // 刻度
+  ctx.font = '11px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillStyle = 'rgba(150,175,210,0.78)';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let a = 0; a <= 90; a += 15) ctx.fillText(String(a), PX(a), padT + ph + 17);
+
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= nY; i++){
+    const v = sy.lo + i * sy.step;
+    ctx.fillText(fmtTick(v), padL - 9, Y(v));
+  }
+
+  // 轴标题
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(150,175,210,0.85)';
+  ctx.fillText('|φ| (°)', padL + pw / 2, H - 12);
+  ctx.save();
+  ctx.translate(15, padT + ph / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#7fb6ff'; ctx.fillText('L / L_d', 0, 0);
+  ctx.restore();
+
+  // 静稳性曲线
+  if (pts.length > 1){
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++){
+      const x = PX(pts[i][0]), y = Y(pts[i][1]);
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+  // 描点
+  ctx.fillStyle = 'rgba(130,195,255,0.55)';
+  for (let i = 0; i < pts.length; i++){
+    ctx.beginPath(); ctx.arc(PX(pts[i][0]), Y(pts[i][1]), 1.7, 0, Math.PI * 2); ctx.fill();
+  }
+  // 动稳性曲线
+  if (dyn.length > 1){
+    ctx.beginPath();
+    for (let i = 0; i < dyn.length; i++){
+      const x = PX(dyn[i][0]), y = Y(dyn[i][1]);
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    ctx.strokeStyle = '#c792ff'; ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  // 图例
+  const ly = padT + 10;
+  ctx.font = '600 11px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(padL + 10, ly); ctx.lineTo(padL + 28, ly); ctx.stroke();
+  ctx.fillStyle = '#9fc9ff'; ctx.fillText('静稳性 L', padL + 34, ly);
+  ctx.strokeStyle = '#c792ff';
+  ctx.beginPath(); ctx.moveTo(padL + 104, ly); ctx.lineTo(padL + 122, ly); ctx.stroke();
+  ctx.fillStyle = '#d9b8ff'; ctx.fillText('动稳性 L_d', padL + 128, ly);
+
+  // 最大稳性点 / 稳性消失点
+  if (pts.length > 3){
+    let iMax = 0;
+    for (let i = 1; i < pts.length; i++) if (pts[i][1] > pts[iMax][1]) iMax = i;
+    const maxL = pts[iMax][1];
+    if (maxL > 0){
+      const aM = pts[iMax][0];
+      const x = PX(aM), y = Y(maxL);
+      ctx.save();
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(110,231,160,0.45)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, padT + ph); ctx.stroke();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#6ee7a0'; ctx.lineWidth = 2; ctx.stroke();
+      const right = x > padL + pw * 0.66;
+      const above = y > padT + 40;
+      halo(ctx, x + (right ? -10 : 10), above ? y - 14 : y + 18,
+           '最大 L=' + maxL.toFixed(2) + ' m @' + aM.toFixed(1) + '°',
+           '#6ee7a0', right ? 'right' : 'left', 11, '600');
+
+      for (let i = iMax + 1; i < pts.length; i++){
+        if (pts[i][1] <= 0){
+          const a1 = pts[i - 1][0], l1 = pts[i - 1][1];
+          const a2 = pts[i][0], l2 = pts[i][1];
+          const t = (l1 - l2) !== 0 ? l1 / (l1 - l2) : 0;
+          const aV = a1 + (a2 - a1) * t;
+          const xv = PX(aV), y0 = Y(0);
+          ctx.save();
+          ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,138,107,0.5)'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(xv, y0); ctx.lineTo(xv, y0 - 18); ctx.stroke();
+          ctx.restore();
+          ctx.beginPath(); ctx.arc(xv, y0, 5, 0, Math.PI * 2);
+          ctx.strokeStyle = '#ff8a6b'; ctx.lineWidth = 2; ctx.stroke();
+          const below = y0 + 16 < padT + ph - 4;
+          halo(ctx, xv + 10, below ? y0 + 16 : y0 - 14,
+               '稳性消失 ' + aV.toFixed(1) + '°', '#ff8a6b', 'left', 11, '600');
+          break;
+        }
+      }
+    }
+  }
+
+  // 当前描点游标
+  if (ch.status === 'active' && ch.cursor){
+    const a = ch.cursor.a, l = ch.cursor.l;
+    if (a >= 0 && a <= 90){
+      const x = PX(a), y = Y(l);
+      ctx.save();
+      ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(230,240,255,0.25)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#eaf3ff'; ctx.fill();
+      ctx.strokeStyle = 'rgba(10,20,35,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  // 空图提示
+  if (!pts.length){
+    ctx.font = '12.5px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.fillStyle = 'rgba(140,160,185,0.8)';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('拖动横倾角滑块开始描点…', padL + pw / 2, padT + ph / 2);
+  }
+}
+
+function updateChartHead(ch){
+  const n = Object.keys(ch.pts).length;
+  ch.nameEl.textContent = ch.name;
+  const st = ch.status;
+  ch.badgeEl.textContent = st === 'active' ? '绘制中' : (st === 'saved' ? '已保存' : '已定格');
+  ch.badgeEl.className = 'c-badge ' + st;
+  const p = ch.params || {};
+  ch.paramsEl.textContent = 'B ' + p.B + ' · D ' + p.D + ' · KG ' + p.KG + ' · T₀ ' + p.T0;
+  let s = n ? n + ' 点' : '空';
+  if (n){
+    let mx = -Infinity, am = 0;
+    Object.keys(ch.pts).forEach(k => {
+      const v = ch.pts[k];
+      if (v > mx){ mx = v; am = Number(k) / 10; }
+    });
+    if (mx > 0) s += ' · 最大 L ' + mx.toFixed(2) + ' m @' + am.toFixed(1) + '°';
+  }
+  ch.statEl.textContent = s;
+}
+
+function updateEmpty(){
+  const e = el('curveEmpty');
+  if (e) e.style.display = charts.length ? 'none' : 'block';
+}
+
+// 只在曲线栏内部滚动，把指定图表带入可视区（不影响整页滚动）
+function scrollChartIntoView(ch){
+  const box = el('chartList');
+  if (!box || !ch || !ch.card) return;
+  const b = box.getBoundingClientRect();
+  const r = ch.card.getBoundingClientRect();
+  if (r.bottom > b.bottom) box.scrollTop += (r.bottom - b.bottom) + 10;
+  else if (r.top < b.top) box.scrollTop -= (b.top - r.top) + 10;
+}
+
+function createChart(){
+  chartSeq++;
+  const ch = {
+    name: '曲线 ' + chartSeq,
+    status: 'active',
+    params: snapshotParams(),
+    pts: {},
+    cursor: null,
+  };
+  charts.push(makeChartEl(ch));
+  measureChart(ch);
+  updateChartHead(ch);
+  drawChart(ch);
+  updateEmpty();
+  return ch;
+}
+
+function serialize(){
+  return {
+    seq: chartSeq,
+    params: { L: P.L, B: P.B, D: P.D, KG: P.KG, T0: P.T0, rho: P.rho },
+    charts: charts.map(c => ({
+      name: c.name,
+      status: c.status,
+      params: c.params,
+      pts: Object.keys(c.pts).map(k => [Number(k), c.pts[k]])
+    }))
+  };
+}
+
+function saveNow(){
+  try { localStorage.setItem(CURVE_KEY, JSON.stringify(serialize())); } catch(e){}
+}
+
+function scheduleSave(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 350);
+}
+
+function syncInputs(){
+  el('pL').value = P.L;
+  el('pB').value = P.B;
+  el('pD').value = P.D;
+  el('pKG').value = P.KG;
+  el('pT').value = P.T0;
+  el('pRho').value = P.rho;
+}
+
+/* ================= 参数读取与校验 ================= */
+function readNum(id, def, min, max){
+  const v = parseFloat(el(id).value);
+  if (!isFinite(v)) return def;
+  return Math.min(max, Math.max(min, v));
+}
+
+function applyParams(rewrite){
+  P.L   = readNum('pL',   P.L,   0.5, 1e5);
+  P.B   = readNum('pB',   P.B,   0.2, 1e4);
+  P.D   = readNum('pD',   P.D,   0.2, 1e4);
+  P.KG  = Math.min(P.D, readNum('pKG', P.KG, 0, 1e4));
+  P.T0  = Math.min(P.D, readNum('pT',  P.T0, 0.05, 1e4));
+  P.rho = readNum('pRho', P.rho, 0.001, 100);
+
+  if (rewrite){
+    el('pKG').value = P.KG;
+    el('pT').value  = P.T0;
+  }
+
+  // 参数变化：把正在描点的曲线定格，避免新旧参数混进同一条曲线
+  const active = charts.find(c => c.status === 'active');
+  if (active){
+    if (Object.keys(active.pts).length){
+      active.status = 'frozen';
+      active.cursor = null;
+      updateChartHead(active);
+      drawChart(active);
+      flashHint('参数已修改：当前曲线已定格。要把新参数画成新曲线，请点「新建曲线并开始绘制」。');
+    } else {
+      active.params = snapshotParams();
+      updateChartHead(active);
+    }
+  }
+
+  layoutViews();
+  render();
+  scheduleSave();
+}
+
+/* ================= 渲染 ================= */
+let curDeg = 0, tgtDeg = 0, rafId = 0;
+
+function render(){
+  const st = heelState(curDeg * D2R);
+  drawFloat(st);
+  drawMeta(st);
+  updateReadout(st, curDeg);
+
+  // 曲线描点：只用 |φ|，左右倾合并为同一点
+  const L = curDeg === 0 ? 0 : Math.sign(curDeg) * st.B_world.x;
+  const active = charts.find(c => c.status === 'active');
+  if (active){
+    if (Math.abs(curDeg) >= 0.05){
+      const key = Math.round(Math.abs(curDeg) * 10);
+      const val = Math.round(L * 1000) / 1000;
+      if (active.pts[key] !== val){
+        active.pts[key] = val;
+        scheduleSave();
+      }
+    }
+    active.cursor = { a: Math.abs(curDeg), l: L };
+    updateChartHead(active);
+    drawChart(active);
+  }
+}
+
+function animate(){
+  const d = tgtDeg - curDeg;
+  if (Math.abs(d) < 0.03){
+    curDeg = tgtDeg;
+    render();
+    rafId = 0;
+    return;
+  }
+  curDeg += d * 0.2;
+  render();
+  rafId = requestAnimationFrame(animate);
+}
+
+/* ================= 事件 ================= */
+el('heel').addEventListener('input', function(){
+  tgtDeg = parseFloat(this.value);
+  if (!rafId) rafId = requestAnimationFrame(animate);
+});
+
+el('reset').addEventListener('click', function(){
+  el('heel').value = 0;
+  tgtDeg = 0;
+  if (!rafId) rafId = requestAnimationFrame(animate);
+});
+
+['pL', 'pB', 'pD', 'pKG', 'pT', 'pRho'].forEach(id => {
+  el(id).addEventListener('input', () => applyParams(false));
+  el(id).addEventListener('change', () => applyParams(true));
+});
+
+/* 预设船型 */
+const PRESETS = {
+  bulk:      { name: '散货船',   L: 180, B: 30, D: 17,  KG: 8.5,  T0: 11,  rho: 1.025 },
+  container: { name: '集装箱船', L: 200, B: 32, D: 20,  KG: 11,   T0: 9,   rho: 1.025 },
+  tanker:    { name: '油轮',     L: 250, B: 44, D: 24,  KG: 12,   T0: 16,  rho: 1.025 },
+  fishing:   { name: '渔船',     L: 30,  B: 6,  D: 3.5, KG: 1.8,  T0: 2,   rho: 1.025 },
+  barge:     { name: '内河驳船', L: 60,  B: 10, D: 3,   KG: 1.2,  T0: 1.8, rho: 1.0 },
+  yacht:     { name: '游艇',     L: 18,  B: 5,  D: 2.5, KG: 1.35, T0: 1.1, rho: 1.025 },
+};
+
+document.querySelectorAll('#presets button').forEach(btn => {
+  btn.addEventListener('click', function(){
+    const p = PRESETS[this.dataset.preset];
+    if (!p) return;
+    const wasTracing = charts.some(c => c.status === 'active' && Object.keys(c.pts).length);
+    P.L = p.L; P.B = p.B; P.D = p.D; P.KG = p.KG; P.T0 = p.T0; P.rho = p.rho;
+    syncInputs();
+    applyParams(true);
+    el('heel').value = 0;
+    tgtDeg = 0;
+    if (!rafId) rafId = requestAnimationFrame(animate);
+    flashHint('已载入预设「' + p.name + '」：L ' + p.L + ' · B ' + p.B + ' · D ' + p.D +
+              ' · KG ' + p.KG + ' · T₀ ' + p.T0 + ' m' + (wasTracing ? '（原曲线已定格）' : ''));
+    this.blur();
+  });
+});
+
+/* 曲线按钮 */
+el('btnNewCurve').addEventListener('click', function(){
+  const active = charts.find(c => c.status === 'active');
+
+  // 已有一张空白曲线：直接用它开始，避免堆积空图
+  if (active && !Object.keys(active.pts).length){
+    active.params = snapshotParams();
+    updateChartHead(active);
+    render();
+    scrollChartIntoView(active);
+    flashHint('已有空白曲线，直接拖动横倾角滑块开始描点。');
+    return;
+  }
+
+  if (active){
+    active.status = 'frozen';
+    active.cursor = null;
+    updateChartHead(active);
+    drawChart(active);
+  }
+
+  const ch = createChart();
+  render();
+  scrollChartIntoView(ch);
+  saveNow();
+  flashHint('已新建「' + ch.name + '」：拖动横倾角滑块开始描点。');
+});
+
+el('btnSaveCurve').addEventListener('click', function(){
+  const active = charts.find(c => c.status === 'active');
+  if (!active){ flashHint('当前没有正在绘制的曲线。'); return; }
+  if (!Object.keys(active.pts).length){ flashHint('这条曲线还没有描点，先拖动滑块再保存。'); return; }
+  active.status = 'saved';
+  active.cursor = null;
+  updateChartHead(active);
+  drawChart(active);
+  saveNow();
+  flashHint('「' + active.name + '」已保存并挂起（滑块不再写入这条曲线）。');
+});
+
+el('btnClearCurves').addEventListener('click', function(){
+  if (!charts.length) return;
+  if (!confirm('清空全部曲线？此操作不可恢复。')) return;
+  charts.forEach(c => c.card.remove());
+  charts = [];
+  chartSeq = 0;
+  saveNow();
+  updateEmpty();
+  flashHint('已清空全部曲线。');
+});
+
+let rt = 0;
+window.addEventListener('resize', function(){
+  clearTimeout(rt);
+  rt = setTimeout(function(){
+    layoutViews();
+    charts.forEach(ch => { measureChart(ch); drawChart(ch); });
+    render();
+  }, 80);
+});
+
+window.addEventListener('beforeunload', saveNow);
+
+/* ================= 启动 ================= */
+function boot(){
+  let data = null;
+  try {
+    const raw = localStorage.getItem(CURVE_KEY);
+    if (raw) data = JSON.parse(raw);
+  } catch(e){ data = null; }
+
+  if (data && data.params){
+    const q = data.params;
+    ['L', 'B', 'D', 'KG', 'T0', 'rho'].forEach(k => {
+      if (typeof q[k] === 'number' && isFinite(q[k])) P[k] = q[k];
+    });
+    P.KG = Math.min(P.D, Math.max(0, P.KG));
+    P.T0 = Math.min(P.D, Math.max(0.05, P.T0));
+  }
+  syncInputs();
+  layoutViews();
+
+  if (data && Array.isArray(data.charts) && data.charts.length){
+    chartSeq = data.seq || data.charts.length;
+    let lastActive = -1;
+    data.charts.forEach((c, idx) => {
+      const ch = {
+        name: c.name || ('曲线 ' + (idx + 1)),
+        status: (c.status === 'active' || c.status === 'saved') ? c.status : 'frozen',
+        params: c.params || snapshotParams(),
+        pts: {},
+        cursor: null,
+      };
+      (c.pts || []).forEach(row => {
+        if (Array.isArray(row) && isFinite(row[0]) && isFinite(row[1])) ch.pts[row[0]] = row[1];
+      });
+      charts.push(makeChartEl(ch));
+      if (ch.status === 'active') lastActive = charts.length - 1;
+    });
+    charts.forEach((c, i) => {
+      if (c.status === 'active' && i !== lastActive) c.status = 'frozen';
+    });
+  } else {
+    createChart();
+  }
+
+  charts.forEach(ch => { measureChart(ch); updateChartHead(ch); drawChart(ch); });
+  updateEmpty();
+  render();
+
+  // 打开时把最新一张曲线滚入可视区
+  const latest = charts.find(c => c.status === 'active') || charts[charts.length - 1];
+  if (latest) requestAnimationFrame(() => scrollChartIntoView(latest));
+}
+
+boot();
+</script>
+</body>
+</html>

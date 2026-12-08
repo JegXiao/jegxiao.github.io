@@ -15,6 +15,7 @@ const projects = [
     { name: "真实光影渲染测试", url: "main/渲染测试/physical-lighting.html" },
     { name: "琉璃地狱拼图", url: "main/琉璃地狱拼图/琉璃地狱拼图.html" },
     { name: "蓝牙键盘测试⌨️", url: "main/蓝牙键盘测试/蓝牙键盘测试.html" },
+    { name: "船舶稳性演示⚓", url: "main/船舶稳性演示/船舶稳性演示.html" },
     // { name: "……建设中", url: "#" },
     // { name: "……建设中", url: "#" },
     // { name: "……建设中", url: "#" },
