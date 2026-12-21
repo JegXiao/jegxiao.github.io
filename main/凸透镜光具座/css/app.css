@@ -1,0 +1,151 @@
+:root{
+  --line: rgba(122, 152, 192, .16);
+  --txt: #dfe9f7;
+  --dim: #8b9cb3;
+  --acc: #ffb26b;
+  --ok: #7ddfa3;
+  --warn: #ff9a7a;
+}
+*{ box-sizing: border-box; }
+html, body{
+  margin: 0; height: 100%; overflow: hidden; background: #000;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--txt);
+}
+#cv{ display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+
+/* 指针锁定提示 */
+.lock{
+  position: fixed; top: 14px; right: 16px; pointer-events: none;
+  font-size: 12px; letter-spacing: .5px; color: #a9bcd4;
+}
+.lock span{
+  border: 1px solid rgba(120,150,190,.28); background: rgba(8,14,24,.62);
+  border-radius: 999px; padding: 5px 12px; backdrop-filter: blur(3px);
+}
+
+/* 左上：标题 + 键位 + 选中器件 */
+.hud{
+  position: fixed; left: 18px; top: 16px; pointer-events: none;
+  background: rgba(8, 14, 24, .62); border: 1px solid var(--line);
+  border-radius: 10px; padding: 9px 12px; backdrop-filter: blur(4px);
+}
+.hud .t{ font-size: 14px; font-weight: 600; letter-spacing: .5px; }
+.hud .s{ font-size: 12px; color: var(--dim); margin-top: 4px; line-height: 1.9; }
+kbd{
+  background: #16233a; border: 1px solid #2a3a52; border-radius: 4px;
+  padding: 0 5px; font: 11px Consolas, monospace; color: #cfe0f7;
+}
+.chips{ display: flex; gap: 6px; margin-top: 8px; }
+.chip{
+  font-size: 11.5px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--line); color: #93a6bd;
+}
+.chip.on{
+  color: #1a1206; background: var(--acc); border-color: var(--acc);
+  box-shadow: 0 0 12px rgba(255,178,107,.35);
+}
+
+/* 底部读数：三个方框（光具座 / 相机 / 公式） */
+.panels{
+  position: fixed; left: 18px; bottom: 16px; z-index: 5;
+  display: flex; align-items: flex-end; gap: 10px; pointer-events: none;
+}
+.pbox{
+  background: rgba(7, 11, 18, .86); border: 1px solid var(--line);
+  border-radius: 10px; padding: 9px 14px 10px; backdrop-filter: blur(6px);
+}
+.pbox .prow{ display: grid; grid-template-columns: repeat(3, minmax(92px, auto)); gap: 4px 22px; }
+.pbox .prow + .prow{ margin-top: 7px; }
+.pbox .pi .k{ font-size: 10.5px; color: var(--dim); letter-spacing: .3px; }
+.pbox .pi .v, .pbox .cam .v{
+  font: 600 14px/1.5 ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums; color: #e8f1ff; white-space: nowrap;
+}
+.pbox.cam .k{ font-size: 10.5px; color: var(--dim); margin-top: 4px; }
+.pbox.cam .k:first-child{ margin-top: 0; }
+.pbox.eq .eqline{
+  font: 14px/1.7 ui-monospace, Consolas, monospace; color: #e8f1ff;
+  display: flex; align-items: center; gap: 2px;
+}
+.pbox.eq .eqline + .eqline{ margin-top: 6px; color: #cfe0f7; }
+.frac{
+  display: inline-flex; flex-direction: column; align-items: center;
+  vertical-align: middle; line-height: 1.05; margin: 0 2px;
+}
+.frac .num{ border-bottom: 1px solid currentColor; padding: 0 4px 1px; }
+.frac .den{ padding: 1px 4px 0; }
+
+.settings{
+  position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+  background: none; z-index: 40;          /* 不压暗、不虚化，便于实时看效果 */
+}
+.settings.on{ display: flex; }
+.settings .panel{
+  width: 460px; padding: 16px 22px 14px; border-radius: 12px;
+  background: rgba(12, 17, 25, .97); border: 1px solid var(--line);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+}
+.settings .hd{
+  display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px;
+  cursor: grab; user-select: none;
+}
+.settings .hd:active{ cursor: grabbing; }
+.settings .hd b{ font-size: 14px; letter-spacing: .5px; }
+.settings .hd span{ font-size: 11.5px; color: var(--dim); }
+.settings label, .settings .row{ display: flex; align-items: center; gap: 10px; margin: 9px 0; font-size: 12.5px; color: var(--dim); }
+.settings label i, .settings .row i{ width: 76px; font-style: normal; }
+.settings input[type=range]{ flex: 1; height: 4px; accent-color: #ffb26b; }
+.settings label b, .settings .row b{ width: 62px; text-align: right; font: 12px Consolas, monospace; color: #e8f1ff; }
+.settings .ft{
+  display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.settings button{
+  white-space: nowrap;
+  background: #1b2532; border: 1px solid #2b3b4f; color: #cfe0f7;
+  border-radius: 6px; padding: 5px 12px; font-size: 12px; cursor: pointer;
+}
+.settings button:hover{ border-color: #3c5f86; }
+.settings button + button{ margin-left: -4px; }
+.settings .tip{ font-size: 11.5px; color: #6f829b; }
+
+.settings label b.wide, .settings .row b.wide{ width: 96px; }
+.settings input[type=checkbox]{
+  appearance: none; -webkit-appearance: none;
+  width: 40px; height: 20px; border-radius: 999px; cursor: pointer;
+  background: #233043; border: 1px solid #2b3b4f; position: relative;
+  transition: background .15s, border-color .15s;
+}
+.settings input[type=checkbox]::after{
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: #8b9cb3; transition: left .15s, background .15s;
+}
+.settings input[type=checkbox]:checked{ background: #ffb26b; border-color: #ffb26b; }
+.settings input[type=checkbox]:checked::after{ left: 22px; background: #241505; }
+
+.settings input.pin{
+  appearance: none; -webkit-appearance: none;
+  width: 16px; height: 16px; margin: 0; border-radius: 4px; cursor: pointer;
+  background: #16202e; border: 1px solid #2b3b4f; position: relative; flex: none;
+  transition: background .15s, border-color .15s;
+}
+.settings input.pin:checked{ background: #ffb26b; border-color: #ffb26b; }
+.settings input.pin:checked::after{
+  content: ''; position: absolute; left: 4.5px; top: 1.5px;
+  width: 4px; height: 8px; border: solid #241505; border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.settings input[type=range].locked{ opacity: .4; cursor: not-allowed; }
+
+.settings .ledsec{ margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.settings .ledhd{ font-size: 11.5px; color: var(--dim); margin-bottom: 8px; }
+.settings .ledgrid{ display: grid; grid-template-columns: repeat(3, 30px); gap: 6px; }
+.settings .ledcell{ width: 30px; height: 26px; }
+.settings .ledcell input[type=color]{
+  width: 30px; height: 26px; padding: 0; border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 5px; background: none; cursor: pointer;
+}
+.settings .ledcell input[type=color]::-webkit-color-swatch-wrapper{ padding: 2px; }
+.settings .ledcell input[type=color]::-webkit-color-swatch{ border: none; border-radius: 3px; }

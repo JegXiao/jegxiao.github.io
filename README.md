@@ -77,6 +77,7 @@ openflow/
 | 🧩 琉璃地狱拼图          | 拼图小游戏 | [访问](https://jegxiao.github.io/main/琉璃地狱拼图/琉璃地狱拼图.html) |
 | ⌨️ 蓝牙键盘测试          | 蓝牙键盘按键映射 · 快捷键组合 · 无冲测试台 | [访问](https://jegxiao.github.io/main/蓝牙键盘测试/蓝牙键盘测试.html) |
 | ⚓ 船舶稳性演示          | 二维横剖面浮态/稳心演示 · 静动稳性曲线描点 | [访问](https://jegxiao.github.io/main/船舶稳性演示/船舶稳性演示.html) |
+| 🔍 凸透镜光具座          | 三维光具座 · 真实折射成像 · 光路精度可调 | [访问](https://jegxiao.github.io/main/凸透镜光具座/凸透镜光具座.html) |
 
 ---
 

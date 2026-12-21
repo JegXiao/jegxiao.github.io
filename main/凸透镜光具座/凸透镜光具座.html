@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>凸透镜成像 · 光具座</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='86'>%F0%9F%94%B4</text></svg>">
+<link rel="stylesheet" href="css/app.css?v=36">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="lock" id="lock"><span>点击画面锁定鼠标 · 移动鼠标转视角 · Esc 解锁</span></div>
+
+<div class="hud">
+  <div class="t">凸透镜成像 · 光具座</div>
+  <div class="s">
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动 · <kbd>Space</kbd>/<kbd>Shift</kbd> 升降 · 鼠标转视角<br>
+    <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 选中器件 · <kbd>Q</kbd><kbd>E</kbd> 沿导轨移动<br>
+    <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> 元件速度 · <kbd>B</kbd><kbd>N</kbd><kbd>M</kbd> 镜头速度 · <kbd>O</kbd> 找回视角<br>
+    <kbd>[</kbd><kbd>]</kbd> 视角灵敏度 <span id="sens">1.00×</span> · <kbd>Esc</kbd> 渲染设置
+  </div>
+  <div class="chips" id="chips">
+    <span class="chip">1 光源</span>
+    <span class="chip on">2 凸透镜</span>
+    <span class="chip">3 光屏</span>
+  </div>
+  <div class="chips" id="chips-dev">
+    <span class="chip">Z 微调</span><span class="chip on">X 标准</span><span class="chip">C 快速</span>
+  </div>
+  <div class="chips" id="chips-cam">
+    <span class="chip">B 慢</span><span class="chip on">N 中</span><span class="chip">M 快</span>
+  </div>
+</div>
+
+<div class="panels">
+  <div class="pbox">
+    <div class="prow">
+      <div class="pi"><div class="k">光源</div><div class="v" id="v-xo">—</div></div>
+      <div class="pi"><div class="k">凸透镜</div><div class="v" id="v-xl">—</div></div>
+      <div class="pi"><div class="k">光屏</div><div class="v" id="v-xs">—</div></div>
+    </div>
+    <div class="prow">
+      <div class="pi"><div class="k">物距</div><div class="v" id="v-u">—</div></div>
+      <div class="pi"><div class="k">焦距</div><div class="v" id="v-f">—</div></div>
+      <div class="pi"><div class="k">透镜→光屏</div><div class="v" id="v-d">—</div></div>
+    </div>
+    <div class="prow">
+      <div class="pi"><div class="k">理论像距</div><div class="v" id="v-v">—</div></div>
+      <div class="pi"><div class="k">理想物距</div><div class="v" id="v-ui">—</div></div>
+    </div>
+  </div>
+
+  <div class="pbox cam">
+    <div class="k">相机坐标</div>
+    <div class="v" id="v-campos">—</div>
+    <div class="k">视角 偏航/俯仰/横滚</div>
+    <div class="v" id="v-camang">—</div>
+  </div>
+
+  <div class="pbox eq">
+    <div class="eqline" id="eq-sym">—</div>
+    <div class="eqline" id="eq-num">—</div>
+  </div>
+</div>
+
+<div class="settings" id="settings">
+  <div class="panel">
+    <div class="hd"><b>渲染设置</b><span>Esc 关闭 · 即时生效</span></div>
+    <div class="row"><input id="lock-rays" type="checkbox" class="pin" title="锁定这一项"><i>总光线数</i><input id="q-rays" type="range" min="0" max="100" step="0.5"><b id="q-rays-v"></b></div>
+    <div class="row"><input id="lock-grid" type="checkbox" class="pin" title="锁定这一项"><i>网格</i><input id="q-grid" type="range" min="32" max="512" step="1"><b id="q-grid-v" class="wide"></b></div>
+    <div class="row"><input id="lock-samples" type="checkbox" class="pin" title="锁定这一项"><i>每格光线</i><input id="q-samples" type="range" min="1" max="64" step="1"><b id="q-samples-v"></b></div>
+    <label><i>反射</i><input id="q-refl" type="checkbox"><b id="q-refl-v"></b></label>
+    <label><i>曝光</i><input id="q-exp" type="range" min="0.2" max="1.5" step="0.05"><b id="q-exp-v"></b></label>
+    <label><i>视角灵敏度</i><input id="q-sens" type="range" min="0.4" max="3" step="0.1"><b id="q-sens-v"></b></label>
+    <div class="ledsec">
+      <div class="ledhd">F 光源配色（亮度统一，只改颜色不改亮度）</div>
+      <div class="ledgrid" id="ledgrid"></div>
+    </div>
+    <div class="ft">
+      <button id="q-reset">恢复默认</button>
+      <button id="q-reset-scene">重置场景</button>
+      <span class="tip">光线数 = 网格 × 每格，锁定一项后另两项联动</span>
+    </div>
+  </div>
+</div>
+
+<div class="err" id="err"></div>
+
+<script src="js/config.js?v=36"></script>
+<script src="js/scene.js?v=36"></script>
+<script src="js/optics.js?v=36"></script>
+<script src="js/shaders.js?v=36"></script>
+<script src="js/renderer.js?v=36"></script>
+<script src="js/settings.js?v=36"></script>
+<script src="js/controls.js?v=36"></script>
+<script src="js/ui.js?v=36"></script>
+<script src="js/app.js?v=36"></script>
+</body>
+</html>

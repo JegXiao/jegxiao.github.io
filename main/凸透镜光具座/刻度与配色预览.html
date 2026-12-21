@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>刻度与配色预览</title>
+<style>
+  :root { --line: rgba(122,152,192,.16); --dim:#8b9cb3; --txt:#dfe9f7; }
+  *{ box-sizing: border-box; }
+  body{
+    margin:0; padding:18px 22px 40px; background:#0b0e13; color:var(--txt);
+    font:13px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  }
+  h1{ font-size:15px; margin:0 0 4px; letter-spacing:.5px; }
+  .sub{ color:var(--dim); font-size:12px; margin-bottom:16px; }
+  .sub code{ background:#16202e; border-radius:4px; padding:1px 5px; color:#cfe0f7; }
+  .sub a{ color:#7fb6ff; text-decoration:none; }
+
+  .strip{ margin-bottom:18px; }
+  .strip .cap{ font-size:12px; color:var(--dim); margin-bottom:5px; }
+  .strip canvas{ display:block; width:100%; max-width:1600px; border:1px solid var(--line); border-radius:4px; }
+
+  h2{ font-size:13px; margin:26px 0 10px; color:#b9cbe2; font-weight:600;
+      border-top:1px solid var(--line); padding-top:14px; }
+  .grid{ display:flex; flex-wrap:wrap; gap:12px 18px; }
+  .chip{ width:132px; }
+  .chip .sw{ height:36px; border-radius:5px; border:1px solid rgba(255,255,255,.10); }
+  .chip .nm{ font-size:12px; margin-top:5px; }
+  .chip .val{ font:11px/1.5 Consolas,monospace; color:var(--dim); }
+  .chip .val b{ color:#cfe0f7; font-weight:400; }
+</style>
+</head>
+<body>
+<h1>刻度与配色预览</h1>
+<div class="sub">
+  改完 <code>js/config.js</code> 刷新本页即可（纯 Canvas 2D，不需要 WebGL，秒开）。
+  刻度与标注用的是场景里的同两套纹理，位置为初始状态。 · <a href="凸透镜光具座.html">打开主场景</a>
+</div>
+
+<div class="strip">
+  <div class="cap">A 面（默认视角，左负右正）　上排为三个滑块侧面的坐标条，下排为刻度与标注</div>
+  <canvas id="cvA"></canvas>
+</div>
+<div class="strip">
+  <div class="cap">B 面（背面，左正右负；同一位置的读数与 A 面一致）</div>
+  <canvas id="cvB"></canvas>
+</div>
+
+<h2>三维材质颜色（十六进制 · 内部按 sRGB 转线性）</h2>
+<div class="grid" id="mats"></div>
+
+<h2>二维标注颜色</h2>
+<div class="grid" id="marks"></div>
+
+<script src="js/config.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/optics.js"></script>
+<script>
+(function () {
+  'use strict';
+  const CFG = window.LSCFG, C = CFG.color || {}, M = CFG.mark || {};
+  const st = { ledX: LSC.INIT.ledX, lensX: LSC.INIT.lensX, scrX: LSC.INIT.scrX };
+
+  /* 与 app.js 相同的标注生成逻辑 */
+  const f = window.LSOPT.focalLength(st.lensX);
+  const fmt = x => (x * 100 > 0.05 ? '+' : '') + (x * 100).toFixed(1);
+  const list = [];
+  (function () {
+    const u = st.lensX - st.ledX, d = st.scrX - st.lensX;
+    const v = 1 / (1 / f - 1 / u);
+    const ui = 1 / (1 / f - 1 / d);
+    if (isFinite(v) && v > 0) list.push({ x: st.lensX + v, css: M.image, side: 'right', text: '理论像 ' + fmt(st.lensX + v) });
+    if (isFinite(ui) && ui > 0) list.push({ x: st.lensX - ui, css: M.object, side: 'left', text: '理想物 ' + fmt(st.lensX - ui) });
+    const lp = window.LSOPT.lensPositions(st.ledX, st.scrX, f);
+    if (lp.length === 2) {
+      list.push({ x: lp[0], css: M.lens, side: 'left', text: '透镜位① ' + fmt(lp[0]) });
+      list.push({ x: lp[1], css: M.lens, side: 'right', text: '透镜位② ' + fmt(lp[1]) });
+    }
+    list.sort((a, b) => a.x - b.x);
+    list.forEach((m, i) => { m.row = i % 2; });
+  })();
+
+  /* 颜色小工具 */
+  function hexOf(css) {
+    if (/^#[0-9a-f]{6}$/i.test(css)) return css;
+    const m = /rgba?\(([^)]+)\)/.exec(css);
+    if (!m) return css;
+    const p = m[1].split(',').map(Number);
+    return '#' + p.slice(0, 3).map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  }
+  function dim(css, k) {
+    const n = parseInt(hexOf(css).slice(1), 16);
+    const g = v => Math.round(v * k).toString(16).padStart(2, '0');
+    return '#' + g((n >> 16) & 255) + g((n >> 8) & 255) + g(n & 255);
+  }
+  function tinted(src, css) {
+    const t = document.createElement('canvas');
+    t.width = src.width; t.height = src.height;
+    const g = t.getContext('2d');
+    g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = css;
+    g.fillRect(0, 0, t.width, t.height);
+    return t;
+  }
+
+  /* 拼一张面：导轨底 + 刻度墨迹 + 标注层（含坐标条与虚线） */
+  function drawFace(mirror) {
+    const ruler = window.LSC.rulerCanvas(mirror);
+    const mark = window.LSC.markerCanvas(list, mirror, st, window.LSC.MAT.CAR_LENS);
+    const W = 1600, H = Math.round(W * 216 / 4096);
+    const out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    const g = out.getContext('2d');
+    g.fillStyle = dim(C.rail || '#8a8b8f', 0.34);
+    g.fillRect(0, 0, W, H);
+    g.globalAlpha = 0.92;
+    g.drawImage(tinted(ruler, dim(C.ink || '#ecf0f6', 0.55)), 0, 0, W, H);
+    g.globalAlpha = 1;
+    g.drawImage(mark, 0, 0, W, H);
+    return out;
+  }
+
+  ['cvA', 'cvB'].forEach(function (id, i) {
+    const cv = document.getElementById(id);
+    const face = drawFace(i === 1);
+    cv.width = face.width; cv.height = face.height;
+    cv.getContext('2d').drawImage(face, 0, 0);
+  });
+
+  /* 色卡 */
+  function chip(parent, css, name, extra) {
+    const d = document.createElement('div');
+    d.className = 'chip';
+    const sw = document.createElement('div');
+    sw.className = 'sw';
+    if (/^#/.test(css)) {
+      sw.style.background = 'radial-gradient(circle at 32% 28%, ' + css + ' 0%, ' + dim(css, .62) + ' 62%, ' + dim(css, .38) + ' 100%)';
+    } else {
+      sw.style.background = css;
+    }
+    const nm = document.createElement('div');
+    nm.className = 'nm'; nm.textContent = name;
+    const val = document.createElement('div');
+    val.className = 'val'; val.innerHTML = extra;
+    d.appendChild(sw); d.appendChild(nm); d.appendChild(val);
+    parent.appendChild(d);
+  }
+
+  const MATS = [
+    ['led', '灯珠发光'], ['table', '桌面'], ['metal', '金属件'], ['rail', '导轨'],
+    ['carrier', '滑块'], ['housing', '灯箱'], ['screen', '光屏正面'], ['screenBack', '光屏背面'],
+    ['rim', '透镜磨边'], ['ink', '刻度墨色'], ['selGlow', '选中泛光']
+  ];
+  const matsEl = document.getElementById('mats');
+  MATS.forEach(function (it) {
+    const css = C[it[0]] || '#808080';
+    const lin = window.LSC.srgb(css).map(v => v.toFixed(3)).join(', ');
+    chip(matsEl, css, it[1] + ' · ' + it[0], css + '<br><b>' + lin + '</b>');
+  });
+
+  const MARKC = [
+    ['image', '理论像 / 物距'], ['object', '理想物 / 屏距'], ['lens', '可成像透镜位'],
+    ['guide', '元件细虚线'], ['plateBg', '坐标条底'], ['plateEdge', '坐标条边'],
+    ['plateEdgeOn', '选中边'], ['plateText', '坐标文字'], ['plateTextOn', '选中文字']
+  ];
+  const marksEl = document.getElementById('marks');
+  MARKC.forEach(function (it) {
+    chip(marksEl, M[it[0]] || '#808080', it[1] + ' · ' + it[0], M[it[0]]);
+  });
+})();
+</script>
+</body>
+</html>

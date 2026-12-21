@@ -16,6 +16,7 @@ const projects = [
     { name: "琉璃地狱拼图", url: "main/琉璃地狱拼图/琉璃地狱拼图.html" },
     { name: "蓝牙键盘测试⌨️", url: "main/蓝牙键盘测试/蓝牙键盘测试.html" },
     { name: "船舶稳性演示⚓", url: "main/船舶稳性演示/船舶稳性演示.html" },
+    { name: "凸透镜光具座🔍", url: "main/凸透镜光具座/凸透镜光具座.html" },
     // { name: "……建设中", url: "#" },
     // { name: "……建设中", url: "#" },
     // { name: "……建设中", url: "#" },
