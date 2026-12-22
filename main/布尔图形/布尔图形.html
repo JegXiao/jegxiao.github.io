@@ -1,0 +1,1663 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>剖面布尔绘图 · 米制（X 右 / Z 上）</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='84'>⬛</text></svg>">
+<style>
+  :root{
+    --line: rgba(122,152,192,.16);
+    --txt: #dfe9f7;
+    --dim: #8b9cb3;
+    --acc: #6ea8fe;
+    --bg: #0b0e13;
+  }
+  *{ box-sizing: border-box; }
+  html, body{ margin:0; height:100%; background:var(--bg); color:var(--txt);
+    font:13px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif; overflow:hidden; }
+
+  #app{ display:grid; grid-template-columns: 194px 1fr 252px; height:100%; }
+
+  aside{
+    background: rgba(12,17,25,.9); border-right:1px solid var(--line);
+    padding:12px 10px; display:flex; flex-direction:column; gap:6px;
+    overflow-y:auto; overflow-x:hidden; min-width:0;
+  }
+  aside.right{ border-right:none; border-left:1px solid var(--line); }
+
+  .ttl{ font-size:13px; font-weight:600; letter-spacing:.5px; margin-bottom:2px; }
+  .sub{ font-size:11px; color:var(--dim); line-height:1.6; margin-bottom:2px; }
+  .grp{ font-size:11px; color:var(--dim); letter-spacing:.3px; margin-top:7px; }
+
+  button{
+    appearance:none; border:1px solid #2b3b4f; background:#16202e; color:#cfe0f7;
+    border-radius:7px; padding:6px 9px; font-size:12.5px; cursor:pointer; text-align:left;
+    transition: background .12s, border-color .12s;
+  }
+  button:hover{ background:#1b2839; border-color:#3c5f86; }
+  button.on{ background:#234064; border-color:#3c74a8; color:#eaf3ff; }
+  button:disabled{ opacity:.45; cursor:default; }
+  button .k{ color:#6f829b; font:11px Consolas,monospace; margin-left:6px; }
+
+  .row2{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .row2 button{ text-align:center; padding:6px 4px; white-space:nowrap; }
+  .row2 select{ padding:6px 4px; font-size:11.5px; }
+  select.sel{
+    appearance:none; background:#16202e; color:#cfe0f7; border:1px solid #2b3b4f;
+    border-radius:7px; padding:6px 6px; font-size:12px; width:100%; min-width:0; cursor:pointer;
+  }
+  .cur{ color:#7d90a8; font-family:Consolas,monospace; }
+
+  #cvwrap{ position:relative; overflow:hidden; }
+  canvas{ display:block; width:100%; height:100%; cursor:default; }
+
+  .hint{
+    position:absolute; left:14px; bottom:10px; color:#6f829b; font-size:11.5px;
+    pointer-events:none; line-height:1.7;
+  }
+  .hint b{ color:#9fb6d1; font-weight:400; }
+  #status{
+    position:absolute; right:14px; bottom:10px; color:#9fb6d1; font-size:11.5px;
+    pointer-events:none; font-family:Consolas,monospace;
+  }
+
+  .list{ display:flex; flex-direction:column; gap:6px; }
+  .item{
+    display:flex; align-items:center; gap:6px; padding:5px 6px; border-radius:8px;
+    border:1px solid var(--line); background:#101826; cursor:pointer;
+  }
+  .item.on{ border-color:#3c74a8; background:#16243a; }
+  .item .idx{ width:16px; color:var(--dim); font:11px Consolas,monospace; text-align:center; }
+  .item .nm{ flex:1; font-size:12px; }
+  .item .op{
+    appearance:none; background:#16202e; color:#cfe0f7; border:1px solid #2b3b4f;
+    border-radius:5px; font-size:11px; padding:2px 4px;
+  }
+  .item.on .op{ border-color:#3c74a8; }
+  .item .mini{
+    appearance:none; border:1px solid var(--line); background:none; color:#8b9cb3;
+    border-radius:5px; width:20px; height:20px; line-height:1; padding:0; cursor:pointer; font-size:11px;
+  }
+  .item .mini:hover{ color:#eaf3ff; border-color:#3c5f86; }
+
+  .colorline{ display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .colorline input[type=color]{
+    width:34px; height:24px; padding:0; border:1px solid var(--line);
+    border-radius:5px; background:none; cursor:pointer;
+  }
+  .colorline span{ font-size:11.5px; color:var(--dim); }
+
+  .params{ border-top:1px solid var(--line); margin-top:12px; padding-top:10px; }
+  .pgrid{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+  .pgrid label{ display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--dim); white-space:nowrap; }
+  .pgrid label.wide{ grid-column:1 / -1; }
+  .pgrid input{
+    flex:1 1 0; width:auto; min-width:0; background:#16202e; border:1px solid #2b3b4f; color:#e8f1ff;
+    border-radius:5px; padding:3px 5px; font:12px Consolas,monospace;
+  }
+  .pgrid input:focus{ outline:none; border-color:#3c74a8; }
+  .params.off{ opacity:.45; pointer-events:none; }
+
+  .cg{ border-top:1px solid var(--line); margin-top:12px; padding-top:10px; }
+  .cgrow{ display:flex; align-items:baseline; gap:6px; font:12px Consolas,monospace; color:#e8f1ff; }
+  .cgrow > span:first-child{ color:var(--dim); font-size:11px; min-width:30px; }
+  .cgrow .u{ color:var(--dim); font-size:10.5px; }
+  .cgrow b{ font-weight:500; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside class="left">
+    <div class="ttl">剖面布尔绘图</div>
+    <div class="sub">X 向右、Z 向上，1 单位 = 1 m<br>布尔合成 · 重心实时显示</div>
+
+    <div class="grp">添加图形</div>
+    <div class="row2">
+      <button data-add="rect">■ 方形<span class="k">1</span></button>
+      <button data-add="circle">● 圆形<span class="k">2</span></button>
+      <button data-add="tri">▲ 三角<span class="k">3</span></button>
+      <button data-add="poly">✎ 折线<span class="k">4</span></button>
+    </div>
+
+    <div class="grp">编辑</div>
+    <div class="row2">
+      <button id="undo" title="Ctrl+Z">↶ 撤销</button>
+      <button id="redo" title="Ctrl+Shift+Z">↷ 重做</button>
+    </div>
+    <button id="dup" title="Ctrl+D">＋ 复制一份</button>
+
+    <div class="grp">网格与吸附</div>
+    <div class="row2">
+      <select id="grid" class="sel" title="网格间距（m）">
+        <option value="0.05">网格 0.05 m</option>
+        <option value="0.1">网格 0.1 m</option>
+        <option value="0.2">网格 0.2 m</option>
+        <option value="0.5">网格 0.5 m</option>
+        <option value="1">网格 1 m</option>
+      </select>
+      <button id="snap" title="吸附到网格（G）">吸附<span class="k">G</span></button>
+    </div>
+
+    <div class="grp">对称</div>
+    <button id="mir" title="整幅关于 Z 轴镜像（M）">⇋ 关于 Z 轴对称<span class="k">M</span></button>
+
+    <div class="grp">对齐</div>
+    <div class="row2">
+      <button id="alignX" title="图形中心移到 Z 轴">贴 Z 轴</button>
+      <button id="alignZ" title="图形最低点放到 z = 0">底边 z=0</button>
+    </div>
+
+    <div class="grp">视图</div>
+    <div class="row2">
+      <button id="vreset" title="复位视图（0）">复位<span class="k">0</span></button>
+      <button id="vfit" title="适应全部内容（F）">适配内容<span class="k">F</span></button>
+    </div>
+
+    <div class="grp">结果颜色</div>
+    <div class="colorline">
+      <input type="color" id="fill" value="#6ea8fe">
+      <span>填充</span>
+    </div>
+
+    <div class="grp">输出</div>
+    <button id="extract">提取轮廓（m）</button>
+    <button id="topoly">轮廓 → 可编辑多边形</button>
+    <button id="import">导入轮廓 JSON</button>
+    <button id="sectjson" title="导出给船舶稳性实验室的米制剖面">导出剖面 JSON<span class="k">稳性</span></button>
+    <div class="row2">
+      <button id="svg">导出 SVG</button>
+      <button id="export">导出 PNG</button>
+    </div>
+    <button id="clear">清空画布</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </aside>
+
+  <div id="cvwrap">
+    <canvas id="cv"></canvas>
+    <div class="hint">
+      拖动移动 · <b>Alt</b> 拖动复制 · <b>Shift</b> 锁定/等比 · <b>中键</b>/<b>空格</b>+拖动平移 · <b>滚轮</b>缩放
+      <div class="cur" id="cur">X —  Z —</div>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <aside class="right">
+    <div class="ttl">图层与布尔</div>
+    <div class="sub">第一条为基底，之后每条依次参与运算</div>
+    <div class="list" id="list"></div>
+
+    <div class="params off" id="params">
+      <div class="grp">精确参数（m）</div>
+      <div class="pgrid">
+        <label>X<input id="px" type="number" step="0.01"></label>
+        <label>Z<input id="pz" type="number" step="0.01"></label>
+        <label>宽<input id="pw" type="number" step="0.01" min="0.01"></label>
+        <label>高<input id="ph" type="number" step="0.01" min="0.01"></label>
+        <label class="wide">角度<input id="pr" type="number" step="1"></label>
+      </div>
+    </div>
+
+    <div class="cg">
+      <div class="grp">重心（实时）</div>
+      <div class="cgrow"><span>X</span><b id="cgx">—</b><span class="u">m</span></div>
+      <div class="cgrow"><span>Z</span><b id="cgz">—</b><span class="u">m</span></div>
+      <div class="cgrow"><span>面积</span><b id="cga">—</b><span class="u">m²</span></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const cv = document.getElementById('cv');
+  const wrap = document.getElementById('cvwrap');
+  const ctx = cv.getContext('2d');
+  const listEl = document.getElementById('list');
+  const fillEl = document.getElementById('fill');
+  const statusEl = document.getElementById('status');
+  const paramsEl = document.getElementById('params');
+  const curEl = document.getElementById('cur');
+  const gridEl = document.getElementById('grid');
+  const cgX = document.getElementById('cgx');
+  const cgZ = document.getElementById('cgz');
+  const cgA = document.getElementById('cga');
+  const pin = { x: document.getElementById('px'), z: document.getElementById('pz'),
+                w: document.getElementById('pw'), h: document.getElementById('ph'),
+                r: document.getElementById('pr') };
+
+  const OPS = [['union', '并集'], ['sub', '差集'], ['inter', '交集'], ['xor', '异或']];
+  const OP_MAP = { union: 'source-over', sub: 'destination-out', inter: 'destination-in', xor: 'xor' };
+  const NAMES = { rect: '方形', circle: '圆形', tri: '三角形', poly: '多边形' };
+
+  const RULER = 18;
+  const NICE = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50];
+
+  let shapes = [];
+  let sel = null;
+  let drag = null;
+  let dpr = 1, W = 0, H = 0;
+  let acc = null, accCtx = null, tmp = null, tmpCtx = null;
+  let snap = false;
+  let gridStep = 0.1;                 // 米
+  let mirror = false;                 // 整幅关于 Z 轴（x = 0）对称
+  let clip = null;
+  let sketch = null;                  // 折线绘制中：{ pts:[[x,z]…], cur:[x,z] }
+  let undoStack = [], redoStack = [];
+  let lastRings = null;
+  let cgInfo = null;                  // { x, z, a } 世界单位
+  let spaceDown = false;
+  let saveTimer = 0;
+
+  /* 视图：view.x / view.z 是画布中心的世界坐标，zoom 为每米像素 */
+  const view = { x: 0, z: null, zoom: 80 };
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const q = v => Math.round(v / gridStep) * gridStep;
+  const fx = (v, d) => {
+    const dec = d == null ? 2 : d, k = Math.pow(10, dec);
+    const r = Math.round((Number(v) || 0) * k) / k;
+    return (r === 0 ? 0 : r).toFixed(dec);      // 避免显示 -0.00
+  };
+  const fx3 = v => (Number(v) || 0).toFixed(3);
+  const r3 = v => Math.round((Number(v) || 0) * 1000) / 1000;
+
+  /* ---------------- 世界 ↔ 屏幕 ----------------
+     V / VW / VH 是"当前正在绘制的视图"，平时等于 view / W / H；
+     重心计算会临时换成包围盒专用视图，算完恢复。            */
+  let V = view, VW = 0, VH = 0;
+  const w2sx = wx => (wx - V.x) * V.zoom + VW / 2;
+  const w2sy = wz => VH / 2 - (wz - V.z) * V.zoom;
+  const s2wx = sx => (sx - VW / 2) / V.zoom + V.x;
+  const s2wz = sy => (VH / 2 - sy) / V.zoom + V.z;
+  const w2s = (wx, wz) => [w2sx(wx), w2sy(wz)];
+  const s2w = (sx, sy) => [s2wx(sx), s2wz(sy)];
+
+  /* ---------------- 持久化 ---------------- */
+  const KEY = 'boolShapes.v2';
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        shapes, fill: fillEl.value, sel: sel ? sel.id : null,
+        snap, gridStep, mirror,
+        view: { x: view.x, z: view.z, zoom: view.zoom }
+      }));
+    } catch (e) {}
+  }
+  function saveSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 250);
+  }
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!s || !Array.isArray(s.shapes)) return;
+      shapes = s.shapes.filter(v => v && typeof v.cx === 'number' && typeof v.cz === 'number');
+      shapes.forEach(v => { if (v.type === 'poly' && !Array.isArray(v.pts)) v.pts = []; });
+      if (s.fill) fillEl.value = s.fill;
+      snap = !!s.snap;
+      mirror = !!s.mirror;
+      if (typeof s.gridStep === 'number' && s.gridStep > 0) gridStep = s.gridStep;
+      if (s.view && typeof s.view.zoom === 'number') {
+        view.zoom = clamp(s.view.zoom, 12, 700);
+        view.x = s.view.x || 0;
+        view.z = typeof s.view.z === 'number' ? s.view.z : null;
+      }
+      if (s.sel) sel = shapes.find(v => v.id === s.sel) || null;
+    } catch (e) {}
+  }
+
+  /* ---------------- 尺寸 ---------------- */
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = wrap.clientWidth; H = wrap.clientHeight;
+    V = view; VW = W; VH = H;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    acc = acc || document.createElement('canvas');
+    tmp = tmp || document.createElement('canvas');
+    [acc, tmp].forEach(c => { c.width = cv.width; c.height = cv.height; });
+    accCtx = acc.getContext('2d');
+    tmpCtx = tmp.getContext('2d');
+    if (view.z == null) view.z = (0.12 * H) / view.zoom;   // 原点落在画布偏下
+    render();
+  }
+
+  /* ---------------- 图形几何 ---------------- */
+  function pathOf(c, s) {
+    c.save();
+    c.translate(w2sx(s.cx), w2sy(s.cz));
+    c.rotate(-s.rot);                  // 世界逆时针 → 画布顺时针
+    c.scale(V.zoom, V.zoom);
+    c.beginPath();
+    if (s.type === 'rect') {
+      c.rect(-s.w / 2, -s.h / 2, s.w, s.h);
+    } else if (s.type === 'circle') {
+      c.ellipse(0, 0, s.w / 2, s.h / 2, 0, 0, Math.PI * 2);
+    } else if (s.type === 'poly') {
+      const p = s.pts || [];
+      if (p.length >= 2) {
+        c.moveTo(p[0][0], -p[0][1]);
+        for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], -p[i][1]);
+        c.closePath();
+      }
+    } else {
+      c.moveTo(-s.w / 2, s.h / 2);
+      c.lineTo(s.w / 2, s.h / 2);
+      c.lineTo(0, -s.h / 2);
+      c.closePath();
+    }
+    c.restore();
+  }
+
+  /* 关于 Z 轴（x = 0）镜像后再画一份 */
+  function pathMirror(c, s) {
+    if (!mirror) return;
+    const x0 = w2sx(0);
+    c.save();
+    c.translate(2 * x0, 0);
+    c.scale(-1, 1);
+    pathOf(c, s);
+    c.restore();
+  }
+
+  /* 世界坐标 → 图形本地坐标（x 右、z 上） */
+  function toLocal(s, wx, wz) {
+    const dx = wx - s.cx, dz = wz - s.cz;
+    const c = Math.cos(-s.rot), sn = Math.sin(-s.rot);
+    return [dx * c - dz * sn, dx * sn + dz * c];
+  }
+  function toWorld(s, lx, lz) {
+    const c = Math.cos(s.rot), sn = Math.sin(s.rot);
+    return [s.cx + lx * c - lz * sn, s.cz + lx * sn + lz * c];
+  }
+
+  function polyBox(s) {
+    const p = s.pts || [];
+    if (!p.length) return { x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const v of p) {
+      if (v[0] < x0) x0 = v[0];
+      if (v[0] > x1) x1 = v[0];
+      if (v[1] < y0) y0 = v[1];
+      if (v[1] > y1) y1 = v[1];
+    }
+    return { x0, y0, x1, y1, w: Math.max(1e-9, x1 - x0), h: Math.max(1e-9, y1 - y0) };
+  }
+
+  function inside(s, wx, wz) {
+    const [lx, lz] = toLocal(s, wx, wz);
+    if (s.type === 'rect') return Math.abs(lx) <= s.w / 2 && Math.abs(lz) <= s.h / 2;
+    if (s.type === 'circle') {
+      const a = lx / (s.w / 2), b = lz / (s.h / 2);
+      return a * a + b * b <= 1;
+    }
+    if (s.type === 'poly') {
+      const p = s.pts || [];
+      if (p.length < 3) return false;
+      let hit = false;
+      for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+        const xi = p[i][0], zi = p[i][1], xj = p[j][0], zj = p[j][1];
+        if ((zi > lz) !== (zj > lz) && lx < (xj - xi) * (lz - zi) / (zj - zi) + xi) hit = !hit;
+      }
+      return hit;
+    }
+    const ax = -s.w / 2, az = -s.h / 2, bx = s.w / 2, bz = -s.h / 2, cx2 = 0, cz2 = s.h / 2;
+    const d1 = (lx - bx) * (az - bz) - (ax - bx) * (lz - bz);
+    const d2 = (lx - cx2) * (bz - cz2) - (bx - cx2) * (lz - cz2);
+    const d3 = (lx - ax) * (cz2 - az) - (cx2 - ax) * (lz - az);
+    const neg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+    const pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+    return !(neg && pos);
+  }
+
+  /* 命中判定包含 Z 轴镜像的那一份 */
+  function insideAny(s, wx, wz) {
+    if (inside(s, wx, wz)) return true;
+    return mirror && inside(s, -wx, wz);
+  }
+
+  /* 折线：把局部包围盒中心挪回原点，世界位置保持不变 */
+  function fitPoly(s) {
+    const b = polyBox(s);
+    s.w = b.w; s.h = b.h;
+    const bx = (b.x0 + b.x1) / 2, bz = (b.y0 + b.y1) / 2;
+    if (bx || bz) {
+      const w = toWorld(s, bx, bz);
+      const ox = w[0] - s.cx, oz = w[1] - s.cz;
+      for (const v of s.pts) { v[0] -= bx; v[1] -= bz; }
+      s.cx += ox; s.cz += oz;
+    }
+  }
+
+  /* 世界包围盒（含旋转） */
+  function worldBBox(s) {
+    let pts;
+    if (s.type === 'poly' && s.pts && s.pts.length) pts = s.pts;
+    else pts = [[-s.w / 2, -s.h / 2], [s.w / 2, -s.h / 2], [s.w / 2, s.h / 2], [-s.w / 2, s.h / 2]];
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of pts) {
+      const w = toWorld(s, p[0], p[1]);
+      if (w[0] < x0) x0 = w[0];
+      if (w[0] > x1) x1 = w[0];
+      if (w[1] < z0) z0 = w[1];
+      if (w[1] > z1) z1 = w[1];
+    }
+    return { x0, x1, z0, z1 };
+  }
+
+  /* ---------------- 合成 ----------------
+     把一串图层按布尔运算画到 g 上；sc = 每个 CSS 单位多少设备像素。 */
+  function drawComposite(g, tctx, tcv, cw, ch, sc) {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, cw, ch);
+
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      if (s.type === 'poly' && (!s.pts || s.pts.length < 3)) continue;
+
+      if (tcv.width !== cw || tcv.height !== ch) { tcv.width = cw; tcv.height = ch; }
+      tctx.setTransform(1, 0, 0, 1, 0, 0);
+      tctx.globalCompositeOperation = 'source-over';
+      tctx.clearRect(0, 0, cw, ch);
+      tctx.setTransform(sc, 0, 0, sc, 0, 0);
+      tctx.fillStyle = '#fff';
+      pathOf(tctx, s);
+      tctx.fill();
+      if (mirror) { pathMirror(tctx, s); tctx.fill(); }
+
+      g.globalCompositeOperation = i === 0 ? 'source-over' : (OP_MAP[s.op] || 'source-over');
+      g.drawImage(tcv, 0, 0);
+    }
+
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = fillEl.value;
+    g.fillRect(0, 0, cw, ch);
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  function composite() {
+    V = view; VW = W; VH = H;
+    drawComposite(accCtx, tmpCtx, tmp, acc.width, acc.height, dpr);
+  }
+
+  /* ---------------- 离屏栅格 ----------------
+     按整幅图形的包围盒单开一张位图；重心和轮廓导出都基于它，
+     所以结果只跟图形本身有关，不受当前缩放/平移（被视口裁切）影响。 */
+  let rCv = null, rCtx = null, rTmp = null, rTmpCtx = null;
+
+  function sectionRaster() {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const s of shapes) {
+      if (s.type === 'poly' && (!s.pts || s.pts.length < 3)) continue;
+      const b = worldBBox(s);
+      x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1);
+      z0 = Math.min(z0, b.z0); z1 = Math.max(z1, b.z1);
+      if (mirror) { x0 = Math.min(x0, -b.x1); x1 = Math.max(x1, -b.x0); }
+    }
+    if (!isFinite(x0) || !isFinite(z0)) return null;
+
+    const pad = Math.max(0.01, 0.02 * Math.max(x1 - x0, z1 - z0));
+    const bw = (x1 - x0) + 2 * pad, bh = (z1 - z0) + 2 * pad;
+    const k = Math.min(1100 / bw, 1100 / bh, 400);      // 每米像素
+    const cw = Math.max(2, Math.ceil(bw * k)), ch = Math.max(2, Math.ceil(bh * k));
+    const vv = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, zoom: k };
+
+    rCv = rCv || document.createElement('canvas');
+    rTmp = rTmp || document.createElement('canvas');
+    if (rCv.width !== cw || rCv.height !== ch) { rCv.width = cw; rCv.height = ch; }
+    rCtx = rCtx || rCv.getContext('2d', { willReadFrequently: true });
+    rTmpCtx = rTmpCtx || rTmp.getContext('2d');
+
+    const oV = V, oW = VW, oH = VH;
+    V = vv; VW = cw; VH = ch;
+    drawComposite(rCtx, rTmpCtx, rTmp, cw, ch, 1);
+    V = oV; VW = oW; VH = oH;
+
+    return { ctx: rCtx, w: cw, h: ch, vv };
+  }
+
+  /* ---------------- 重心 ---------------- */
+  function computeCG() {
+    if (!shapes.length) { cgInfo = null; syncCG(); return; }
+    const R = sectionRaster();
+    if (!R) { cgInfo = null; syncCG(); return; }
+
+    const d = R.ctx.getImageData(0, 0, R.w, R.h).data;
+    let A = 0, mx = 0, my = 0;
+    for (let y = 0; y < R.h; y++) {
+      const row = y * R.w;
+      for (let x = 0; x < R.w; x++) {
+        const a = d[(row + x) * 4 + 3];
+        if (a) { A += a; mx += (x + 0.5) * a; my += (y + 0.5) * a; }
+      }
+    }
+    if (!A) { cgInfo = null; syncCG(); return; }
+
+    const k = R.vv.zoom;
+    cgInfo = {
+      x: (mx / A - R.w / 2) / k + R.vv.x,
+      z: (R.h / 2 - my / A) / k + R.vv.z,
+      a: A / 255 / (k * k)
+    };
+    syncCG();
+  }
+
+  function syncCG() {
+    if (!cgInfo) {
+      cgX.textContent = '—'; cgZ.textContent = '—'; cgA.textContent = '—';
+      return;
+    }
+    cgX.textContent = fx(cgInfo.x);
+    cgZ.textContent = fx(cgInfo.z);
+    cgA.textContent = fx(cgInfo.a);
+  }
+
+  /* ---------------- 网格 / 标尺 / 坐标轴 ---------------- */
+  function niceStep(minPx) {
+    const need = minPx / view.zoom;
+    for (let i = 0; i < NICE.length; i++) if (NICE[i] >= need * 0.999) return NICE[i];
+    return NICE[NICE.length - 1];
+  }
+
+  function drawGrid() {
+    const step = Math.max(gridStep, niceStep(9));
+    const wx0 = s2wx(RULER), wx1 = s2wx(W);
+    const wz0 = s2wz(H), wz1 = s2wz(RULER);
+    ctx.save();
+    ctx.lineWidth = 1;
+
+    ctx.beginPath();
+    for (let i = Math.ceil(wx0 / step); i * step <= wx1; i++) {
+      if (i % 5 === 0) continue;
+      const sx = Math.round(w2sx(i * step)) + 0.5;
+      if (sx <= RULER) continue;
+      ctx.moveTo(sx, RULER); ctx.lineTo(sx, H);
+    }
+    for (let j = Math.ceil(wz0 / step); j * step <= wz1; j++) {
+      if (j % 5 === 0) continue;
+      const sy = Math.round(w2sy(j * step)) + 0.5;
+      if (sy <= RULER) continue;
+      ctx.moveTo(RULER, sy); ctx.lineTo(W, sy);
+    }
+    ctx.strokeStyle = 'rgba(120,150,190,.075)';
+    ctx.stroke();
+
+    ctx.beginPath();
+    const b = step * 5;
+    for (let i = Math.ceil(wx0 / b); i * b <= wx1; i++) {
+      const sx = Math.round(w2sx(i * b)) + 0.5;
+      if (sx <= RULER) continue;
+      ctx.moveTo(sx, RULER); ctx.lineTo(sx, H);
+    }
+    for (let j = Math.ceil(wz0 / b); j * b <= wz1; j++) {
+      const sy = Math.round(w2sy(j * b)) + 0.5;
+      if (sy <= RULER) continue;
+      ctx.moveTo(RULER, sy); ctx.lineTo(W, sy);
+    }
+    ctx.strokeStyle = 'rgba(120,150,190,.145)';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawAxes() {
+    const sx0 = w2sx(0), sy0 = w2sy(0);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(110,168,254,.45)';
+    ctx.fillStyle = 'rgba(110,168,254,.85)';
+    ctx.lineWidth = 1;
+    ctx.font = '11px Consolas,monospace';
+
+    if (sy0 > RULER + 2 && sy0 < H - 2) {
+      ctx.beginPath(); ctx.moveTo(RULER, sy0 + 0.5); ctx.lineTo(W - 5, sy0 + 0.5); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(W - 4, sy0); ctx.lineTo(W - 12, sy0 - 4); ctx.lineTo(W - 12, sy0 + 4);
+      ctx.closePath(); ctx.fill();
+      ctx.fillText('X', W - 24, sy0 - 7);
+    }
+    if (sx0 > RULER + 2 && sx0 < W - 2) {
+      ctx.beginPath(); ctx.moveTo(sx0 + 0.5, H); ctx.lineTo(sx0 + 0.5, RULER + 5); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx0, RULER + 4); ctx.lineTo(sx0 - 4, RULER + 12); ctx.lineTo(sx0 + 4, RULER + 12);
+      ctx.closePath(); ctx.fill();
+      ctx.fillText('Z', sx0 + 8, RULER + 16);
+    }
+    ctx.restore();
+  }
+
+  function drawMirrorAxis() {
+    const sx0 = w2sx(0);
+    if (sx0 <= RULER || sx0 >= W) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,196,94,.5)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.moveTo(sx0 + 0.5, RULER); ctx.lineTo(sx0 + 0.5, H); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(255,196,94,.75)';
+    ctx.font = '10px Consolas,monospace';
+    ctx.fillText('对称轴 Z', Math.min(sx0 + 8, W - 56), RULER + 28);
+    ctx.restore();
+  }
+
+  function drawRulers() {
+    const step = niceStep(9);
+    const labStep = niceStep(72);
+    const dec = labStep >= 1 ? 0 : labStep >= 0.1 ? 1 : 2;
+    const wx0 = s2wx(RULER), wx1 = s2wx(W);
+    const wz0 = s2wz(H), wz1 = s2wz(RULER);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(9,13,19,.92)';
+    ctx.fillRect(0, 0, W, RULER);
+    ctx.fillRect(0, 0, RULER, H);
+    ctx.strokeStyle = 'rgba(122,152,192,.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, RULER - 0.5); ctx.lineTo(W, RULER - 0.5);
+    ctx.moveTo(RULER - 0.5, 0); ctx.lineTo(RULER - 0.5, H);
+    ctx.stroke();
+
+    ctx.font = '9.5px Consolas,monospace';
+    for (let i = Math.ceil(wx0 / step); i * step <= wx1; i++) {
+      const v = i * step, sx = w2sx(v);
+      if (sx < RULER) continue;
+      const lab = Math.abs(v / labStep - Math.round(v / labStep)) < 1e-6;
+      ctx.strokeStyle = lab ? 'rgba(160,190,225,.55)' : 'rgba(140,165,195,.3)';
+      ctx.beginPath(); ctx.moveTo(sx + 0.5, RULER); ctx.lineTo(sx + 0.5, RULER - (lab ? 8 : 3)); ctx.stroke();
+      if (lab) {
+        ctx.fillStyle = 'rgba(150,175,205,.85)';
+        ctx.fillText(fx(v, dec), Math.min(sx + 3, W - 34), RULER - 10);
+      }
+    }
+    for (let j = Math.ceil(wz0 / step); j * step <= wz1; j++) {
+      const v = j * step, sy = w2sy(v);
+      if (sy < RULER) continue;
+      const lab = Math.abs(v / labStep - Math.round(v / labStep)) < 1e-6;
+      ctx.strokeStyle = lab ? 'rgba(160,190,225,.55)' : 'rgba(140,165,195,.3)';
+      ctx.beginPath(); ctx.moveTo(RULER, sy + 0.5); ctx.lineTo(RULER - (lab ? 8 : 3), sy + 0.5); ctx.stroke();
+      if (lab) {
+        ctx.fillStyle = 'rgba(150,175,205,.85)';
+        ctx.save();
+        ctx.translate(RULER - 9, sy + 3);
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillText(fx(v, dec), 0, 0);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  /* ---------------- 绘制 ---------------- */
+  function drawCentroid() {
+    if (!cgInfo) return;
+    const s = w2s(cgInfo.x, cgInfo.z);
+    const sx = s[0], sy = s[1];
+    if (sx < 0 || sx > W || sy < 0 || sy > H) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.92)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(sx, sy, 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sx - 14, sy); ctx.lineTo(sx + 14, sy);
+    ctx.moveTo(sx, sy - 14); ctx.lineTo(sx, sy + 14);
+    ctx.stroke();
+
+    const t = 'C (' + fx(cgInfo.x) + ', ' + fx(cgInfo.z) + ')';
+    ctx.font = '11px Consolas,monospace';
+    const tw = ctx.measureText(t).width;
+    const tx = clamp(sx + 12, 4, W - tw - 8);
+    const ty = sy < 46 ? sy + 20 : sy - 26;
+    ctx.fillStyle = 'rgba(10,14,20,.82)';
+    ctx.fillRect(tx - 4, ty - 12, tw + 8, 17);
+    ctx.fillStyle = '#dfe9f7';
+    ctx.fillText(t, tx, ty);
+    ctx.restore();
+  }
+
+  function drawHandles(s) {
+    const h = handles(s);
+    ctx.fillStyle = 'rgba(110,168,254,.95)';
+    ctx.strokeStyle = '#0b0e13';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(h.rot[0], h.rot[1], 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(110,168,254,.5)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(h.rot[0], h.rot[1]); ctx.lineTo(h.top[0], h.top[1]); ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (h.verts) {
+      ctx.fillStyle = 'rgba(255,255,255,.95)';
+      ctx.strokeStyle = 'rgba(20,32,48,.9)';
+      for (const v of h.verts) {
+        ctx.beginPath(); ctx.rect(v[0] - 3.5, v[1] - 3.5, 7, 7); ctx.fill(); ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = 'rgba(110,168,254,.95)';
+      ctx.strokeStyle = '#0b0e13';
+      ctx.beginPath(); ctx.rect(h.size[0] - 5, h.size[1] - 5, 10, 10); ctx.fill(); ctx.stroke();
+    }
+  }
+
+  /* 手柄位置一律换算到屏幕像素 */
+  function handles(s) {
+    const topLz = s.type === 'poly' ? polyBox(s).y1 : s.h / 2;
+    const tw = toWorld(s, 0, topLz);
+    const top = w2s(tw[0], tw[1]);
+    const h = { top, rot: [top[0], top[1] - 30] };
+    if (s.type === 'poly') {
+      h.verts = (s.pts || []).map(function (p) {
+        const w = toWorld(s, p[0], p[1]);
+        return w2s(w[0], w[1]);
+      });
+    } else {
+      const cw = toWorld(s, s.w / 2, -s.h / 2);
+      h.size = w2s(cw[0], cw[1]);
+    }
+    return h;
+  }
+
+  function drawSketch() {
+    if (!sketch) return;
+    const p = sketch.pts.map(function (v) { return w2s(v[0], v[1]); });
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    if (p.length) {
+      ctx.moveTo(p[0][0], p[0][1]);
+      for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+      if (sketch.cur) {
+        const c = w2s(sketch.cur[0], sketch.cur[1]);
+        ctx.lineTo(c[0], c[1]);
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(110,168,254,.95)';
+    for (const v of p) { ctx.beginPath(); ctx.arc(v[0], v[1], 3.5, 0, Math.PI * 2); ctx.fill(); }
+    if (p.length >= 3) {
+      ctx.strokeStyle = 'rgba(255,196,94,.9)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(p[0][0], p[0][1], 8, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function render(skipCG) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#0b0e13';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    drawGrid();
+    drawAxes();
+
+    if (shapes.length) {
+      composite();
+      if (!(skipCG && cgInfo)) computeCG();   // 平移/缩放时几何未变，重心不必重算
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(acc, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      cgInfo = null; syncCG();
+    }
+
+    for (const s of shapes) {
+      if (s.type === 'poly' && (!s.pts || s.pts.length < 2)) continue;
+      const on = s === sel;
+      ctx.save();
+      ctx.setLineDash(on ? [] : [5, 5]);
+      ctx.lineWidth = on ? 1.6 : 1;
+      ctx.strokeStyle = on ? 'rgba(255,255,255,.92)' : 'rgba(160,185,215,.45)';
+      pathOf(ctx, s);
+      ctx.stroke();
+      if (mirror) { pathMirror(ctx, s); ctx.stroke(); }
+      ctx.restore();
+    }
+
+    if (mirror) drawMirrorAxis();
+    drawCentroid();
+    drawRulers();
+    if (sel) drawHandles(sel);
+    drawSketch();
+  }
+
+  /* ---------------- 历史 ---------------- */
+  function snapshot() {
+    undoStack.push(JSON.stringify(shapes));
+    if (undoStack.length > 80) undoStack.shift();
+    redoStack.length = 0;
+    updateBtns();
+  }
+  function restore(json) {
+    shapes = JSON.parse(json);
+    sel = sel ? (shapes.find(v => v.id === sel.id) || null) : null;
+    syncAll(); render(); save();
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(JSON.stringify(shapes));
+    restore(undoStack.pop());
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(JSON.stringify(shapes));
+    shapes = JSON.parse(redoStack.pop());
+    sel = sel ? (shapes.find(v => v.id === sel.id) || null) : null;
+    syncAll(); render(); save(); updateBtns();
+  }
+  function updateBtns() {
+    document.getElementById('undo').disabled = !undoStack.length;
+    document.getElementById('redo').disabled = !redoStack.length;
+  }
+
+  /* ---------------- 图形操作 ---------------- */
+  let uid = 1;
+  const nextId = () => 's' + Date.now().toString(36) + (uid++);
+
+  function addShape(type) {
+    if (type === 'poly') { startSketch(); return; }
+    snapshot();
+    const s = {
+      id: nextId(), type,
+      cx: 0.5 + (shapes.length % 3) * 0.25,
+      cz: 1.2 + (shapes.length % 2 ? 0.3 : -0.3),
+      w: 1.6, h: 1.6, rot: 0, op: 'union'
+    };
+    shapes.push(s);
+    sel = s;
+    syncAll(); render(); save();
+  }
+
+  function startSketch() {
+    if (sketch) { sketch = null; setStatus(''); render(); return; }
+    sel = null;
+    sketch = { pts: [], cur: null };
+    syncAll(); render();
+    setStatus('折线：点击加点 · 单击首点或 Enter/双击 闭合 · Esc 取消');
+  }
+
+  function closeSketch() {
+    if (!sketch) return;
+    const raw = sketch.pts;
+    sketch = null;
+    const pts = [];
+    for (const v of raw) {
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(v[0] - last[0], v[1] - last[1]) > 1e-6) pts.push(v);
+    }
+    while (pts.length > 2 &&
+           Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-6) pts.pop();
+    if (pts.length >= 3) {
+      snapshot();
+      let ax = 0, az = 0;
+      for (const v of pts) { ax += v[0]; az += v[1]; }
+      ax /= pts.length; az /= pts.length;
+      const s = {
+        id: nextId(), type: 'poly', cx: ax, cz: az, rot: 0,
+        pts: pts.map(function (v) { return [v[0] - ax, v[1] - az]; }),
+        w: 1, h: 1, op: 'union'
+      };
+      fitPoly(s);
+      shapes.push(s);
+      sel = s;
+      setStatus('多边形 · ' + pts.length + ' 个顶点');
+    } else {
+      setStatus('');
+    }
+    syncAll(); render(); save();
+  }
+
+  function duplicateShape(s, dx, dz) {
+    if (!s) return null;
+    snapshot();
+    const c = Object.assign({}, s, {
+      id: nextId(),
+      cx: s.cx + (dx || 0),
+      cz: s.cz + (dz || 0)
+    });
+    if (s.pts) c.pts = s.pts.map(function (v) { return [v[0], v[1]]; });
+    const i = shapes.indexOf(s);
+    shapes.splice(i + 1, 0, c);
+    sel = c;
+    syncAll(); save();
+    return c;
+  }
+
+  function removeShape(s) {
+    if (!s) return;
+    snapshot();
+    shapes = shapes.filter(v => v !== s);
+    if (sel === s) sel = shapes[shapes.length - 1] || null;
+    syncAll(); render(); save();
+  }
+
+  function moveShape(s, dir) {
+    const i = shapes.indexOf(s), j = i + dir;
+    if (i < 0 || j < 0 || j >= shapes.length) return;
+    snapshot();
+    shapes[i] = shapes[j]; shapes[j] = s;
+    syncAll(); render(); save();
+  }
+
+  /* ---------------- 列表 + 参数面板 ---------------- */
+  function syncList() {
+    listEl.innerHTML = '';
+    shapes.forEach(function (s, i) {
+      const row = document.createElement('div');
+      row.className = 'item' + (s === sel ? ' on' : '');
+      row.addEventListener('click', function (e) {
+        if (e.target.tagName === 'SELECT' || e.target.tagName === 'BUTTON') return;
+        sel = s; syncAll(); render();
+      });
+
+      const idx = document.createElement('span');
+      idx.className = 'idx'; idx.textContent = String(i + 1);
+
+      const nm = document.createElement('span');
+      nm.className = 'nm'; nm.textContent = NAMES[s.type];
+
+      const op = document.createElement('select');
+      op.className = 'op';
+      op.disabled = i === 0;
+      OPS.forEach(function (o) {
+        const opt = document.createElement('option');
+        opt.value = o[0]; opt.textContent = o[1];
+        if (s.op === o[0]) opt.selected = true;
+        op.appendChild(opt);
+      });
+      op.addEventListener('change', function () { snapshot(); s.op = op.value; render(); save(); });
+
+      const up = document.createElement('button');
+      up.className = 'mini'; up.textContent = '↑'; up.title = '上移';
+      up.addEventListener('click', function () { moveShape(s, -1); });
+      const dn = document.createElement('button');
+      dn.className = 'mini'; dn.textContent = '↓'; dn.title = '下移';
+      dn.addEventListener('click', function () { moveShape(s, 1); });
+      const del = document.createElement('button');
+      del.className = 'mini'; del.textContent = '✕'; del.title = '删除';
+      del.addEventListener('click', function () { removeShape(s); });
+
+      row.appendChild(idx); row.appendChild(nm); row.appendChild(op);
+      row.appendChild(up); row.appendChild(dn); row.appendChild(del);
+      listEl.appendChild(row);
+    });
+  }
+
+  function syncParams() {
+    if (!sel) { paramsEl.classList.add('off'); return; }
+    paramsEl.classList.remove('off');
+    pin.x.value = fx(sel.cx);
+    pin.z.value = fx(sel.cz);
+    pin.w.value = fx(sel.w);
+    pin.h.value = fx(sel.h);
+    pin.r.value = Math.round(sel.rot * 180 / Math.PI);
+  }
+  function syncAll() { syncList(); syncParams(); }
+
+  Object.keys(pin).forEach(function (k) {
+    pin[k].addEventListener('change', function () {
+      if (!sel) return;
+      const v = parseFloat(pin[k].value);
+      if (!isFinite(v)) { syncParams(); return; }
+      snapshot();
+      if (k === 'x') sel.cx = v;
+      else if (k === 'z') sel.cz = v;
+      else if (k === 'w') {
+        if (sel.type === 'poly') scalePoly(sel, Math.max(0.02, v / Math.max(1e-6, sel.w)), 1);
+        else sel.w = Math.max(0.01, v);
+      } else if (k === 'h') {
+        if (sel.type === 'poly') scalePoly(sel, 1, Math.max(0.02, v / Math.max(1e-6, sel.h)));
+        else sel.h = Math.max(0.01, v);
+      } else sel.rot = v * Math.PI / 180;
+      render(); save(); syncParams();
+    });
+  });
+
+  function scalePoly(s, kx, kz) {
+    if (!s.pts) return;
+    for (const v of s.pts) { v[0] *= kx; v[1] *= kz; }
+    fitPoly(s);
+  }
+
+  /* ---------------- 交互 ---------------- */
+  function pos(e) {
+    const r = cv.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  function updateCur(sx, sy) {
+    const w = s2w(sx, sy);
+    let t = 'X ' + fx(w[0]) + '  Z ' + fx(w[1]) + ' m';
+    if (sel) {
+      t += '   ' + NAMES[sel.type] + ' ' + fx(sel.w) + '×' + fx(sel.h) +
+           '  ∠' + Math.round(sel.rot * 180 / Math.PI) + '°';
+    }
+    curEl.textContent = t;
+  }
+
+  cv.addEventListener('pointerdown', function (e) {
+    const [x, y] = pos(e);
+    cv.setPointerCapture(e.pointerId);
+    const [wx, wz] = s2w(x, y);
+
+    // 中键，或按住空格 + 左键：平移
+    if (e.button === 1 || spaceDown) {
+      e.preventDefault();
+      drag = { mode: 'pan', sx: x, sy: y, vx: view.x, vz: view.z };
+      cv.style.cursor = 'grabbing';
+      return;
+    }
+    if (e.button !== 0) return;
+
+    // 折线绘制中：只处理加点 / 闭合
+    if (sketch) {
+      const p = sketch.pts;
+      const first = p.length ? w2s(p[0][0], p[0][1]) : null;
+      if (p.length >= 3 && first && Math.hypot(x - first[0], y - first[1]) < 10) { closeSketch(); return; }
+      const px = snap ? q(wx) : wx, pz = snap ? q(wz) : wz;
+      p.push([px, pz]);
+      sketch.cur = [px, pz];
+      render();
+      return;
+    }
+
+    // 手柄
+    if (sel) {
+      const h = handles(sel);
+      if (Math.hypot(x - h.rot[0], y - h.rot[1]) < 12) {
+        snapshot();
+        drag = { mode: 'rot', s: sel };
+        return;
+      }
+      if (h.verts) {
+        for (let i = 0; i < h.verts.length; i++) {
+          if (Math.hypot(x - h.verts[i][0], y - h.verts[i][1]) < 9) {
+            snapshot();
+            drag = { mode: 'vert', s: sel, i: i };
+            return;
+          }
+        }
+      } else if (Math.hypot(x - h.size[0], y - h.size[1]) < 12) {
+        snapshot();
+        drag = { mode: 'size', s: sel, w0: sel.w, h0: sel.h };
+        return;
+      }
+    }
+
+    // 命中图形（含镜像的那一份）
+    for (let i = shapes.length - 1; i >= 0; i--) {
+      const s = shapes[i];
+      if (s.type === 'poly' && (!s.pts || s.pts.length < 3)) continue;
+      if (!insideAny(s, wx, wz)) continue;
+
+      let target = s;
+      if (e.altKey) {
+        target = duplicateShape(s, 0.1, 0.1);   // Alt+拖动：复制一份（PS 行为）
+      } else {
+        snapshot();
+      }
+      sel = target;
+      drag = { mode: 'move', s: target, ox: wx - target.cx, oz: wz - target.cz,
+               sx: target.cx, sz: target.cz };
+      syncAll(); render();
+      return;
+    }
+
+    sel = null;
+    syncAll(); render();
+  });
+
+  cv.addEventListener('pointermove', function (e) {
+    const [x, y] = pos(e);
+    updateCur(x, y);
+    const [wx, wz] = s2w(x, y);
+
+    if (sketch) {
+      sketch.cur = [wx, wz];
+      render();
+      return;
+    }
+    if (!drag) return;
+    const s = drag.s;
+
+    if (drag.mode === 'pan') {
+      view.x = drag.vx - (x - drag.sx) / view.zoom;
+      view.z = drag.vz + (y - drag.sy) / view.zoom;
+      render(true);
+      return;
+    }
+
+    if (drag.mode === 'move') {
+      let nx = wx - drag.ox, nz = wz - drag.oz;
+      if (e.shiftKey) {                      // 锁定水平/垂直
+        if (Math.abs(nx - drag.sx) >= Math.abs(nz - drag.sz)) nz = drag.sz;
+        else nx = drag.sx;
+      }
+      if (snap) { nx = q(nx); nz = q(nz); }
+      s.cx = nx; s.cz = nz;
+    } else if (drag.mode === 'size') {
+      const l = toLocal(s, wx, wz);
+      let w = Math.max(0.02, Math.abs(l[0]) * 2);
+      let h = Math.max(0.02, Math.abs(l[1]) * 2);
+      if (e.shiftKey) {                      // 等比缩放
+        const k = Math.max(w / drag.w0, h / drag.h0);
+        w = drag.w0 * k; h = drag.h0 * k;
+      }
+      if (snap) { w = Math.max(gridStep, q(w)); h = Math.max(gridStep, q(h)); }
+      s.w = w; s.h = h;
+    } else if (drag.mode === 'vert') {        // 拖动多边形顶点
+      const l = toLocal(s, wx, wz);
+      s.pts[drag.i] = [snap ? q(l[0]) : l[0], snap ? q(l[1]) : l[1]];
+      const b = polyBox(s);
+      s.w = b.w; s.h = b.h;
+    } else if (drag.mode === 'rot') {
+      let a = Math.atan2(wz - s.cz, wx - s.cx) - Math.PI / 2;
+      if (e.shiftKey) {                      // 15° 吸附
+        const st = Math.PI / 12;
+        a = Math.round(a / st) * st;
+      }
+      s.rot = a;
+    }
+    syncParams();
+    render();
+  });
+
+  function endDrag() {
+    if (!drag) return;
+    drag = null;
+    cv.style.cursor = '';
+    lastRings = null;
+    save();
+  }
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('dblclick', function () { if (sketch) closeSketch(); });
+
+  cv.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    const [x, y] = pos(e);
+    zoomAt(x, y, Math.exp(-e.deltaY * 0.0012));
+    saveSoon();
+  }, { passive: false });
+
+  cv.addEventListener('mousedown', function (e) { if (e.button === 1) e.preventDefault(); });
+  cv.addEventListener('auxclick', function (e) { if (e.button === 1) e.preventDefault(); });
+
+  function zoomAt(sx, sy, f) {
+    const [wx, wz] = s2w(sx, sy);
+    const z = clamp(view.zoom * f, 12, 700);
+    if (Math.abs(z - view.zoom) < 1e-9) return;
+    view.zoom = z;
+    view.x = wx - (sx - W / 2) / z;
+    view.z = wz + (sy - H / 2) / z;
+    render(true);
+  }
+
+  function resetView() {
+    view.zoom = 80;
+    view.x = 0;
+    view.z = (0.12 * H) / view.zoom;
+    render(true); save();
+    setStatus('视图已复位');
+  }
+
+  function fitView() {
+    if (!shapes.length) { resetView(); return; }
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const s of shapes) {
+      const b = worldBBox(s);
+      x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1);
+      z0 = Math.min(z0, b.z0); z1 = Math.max(z1, b.z1);
+      if (mirror) { x0 = Math.min(x0, -b.x1); x1 = Math.max(x1, -b.x0); }
+    }
+    const bw = Math.max(0.05, x1 - x0), bh = Math.max(0.05, z1 - z0);
+    view.zoom = clamp(Math.min((W - 90) / bw, (H - 90) / bh), 12, 700);
+    view.x = (x0 + x1) / 2;
+    view.z = (z0 + z1) / 2;
+    render(true); save();
+    setStatus('已适配内容');
+  }
+
+  /* ---------------- 快捷键 ---------------- */
+  window.addEventListener('keydown', function (e) {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const meta = e.ctrlKey || e.metaKey;
+    const k = (e.key || '').toLowerCase();
+
+    if (e.code === 'Space') { spaceDown = true; e.preventDefault(); return; }
+
+    if (e.key === '1') { addShape('rect'); e.preventDefault(); return; }
+    if (e.key === '2') { addShape('circle'); e.preventDefault(); return; }
+    if (e.key === '3') { addShape('tri'); e.preventDefault(); return; }
+    if (e.key === '4' || (k === 'p' && !meta)) { addShape('poly'); e.preventDefault(); return; }
+
+    if (e.key === 'Enter') {
+      if (sketch) { closeSketch(); e.preventDefault(); }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (sketch) { sketch = null; setStatus(''); render(); }
+      else { sel = null; syncAll(); render(); }
+      return;
+    }
+
+    if (meta && k === 'z') {
+      if (e.shiftKey) redo(); else undo();
+      e.preventDefault(); return;
+    }
+    if (meta && k === 'y') { redo(); e.preventDefault(); return; }
+    if (meta && k === 'd') { duplicateShape(sel, 0.1, 0.1); render(); save(); e.preventDefault(); return; }
+    if (meta && k === 'c') {
+      if (sel) { clip = JSON.stringify(sel); setStatus('已复制 ' + NAMES[sel.type]); }
+      e.preventDefault(); return;
+    }
+    if (meta && k === 'v') { paste(); e.preventDefault(); return; }
+    if (meta && e.key === ']') { if (sel) moveShape(sel, 1); e.preventDefault(); return; }
+    if (meta && e.key === '[') { if (sel) moveShape(sel, -1); e.preventDefault(); return; }
+
+    if (!meta && k === 'm') { toggleMirror(); e.preventDefault(); return; }
+    if (!meta && k === 'g') { toggleSnap(); e.preventDefault(); return; }
+    if (!meta && k === 'f') { fitView(); e.preventDefault(); return; }
+    if (e.key === '0') { resetView(); e.preventDefault(); return; }
+    if (e.key === '+' || e.key === '=') { zoomAt(W / 2, H / 2, 1.25); e.preventDefault(); return; }
+    if (e.key === '-' || e.key === '_') { zoomAt(W / 2, H / 2, 0.8); e.preventDefault(); return; }
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (sel) { removeShape(sel); e.preventDefault(); }
+      return;
+    }
+
+    if (sel && e.key.startsWith('Arrow')) {
+      const st = e.shiftKey ? gridStep : gridStep / 10;
+      if (e.key === 'ArrowLeft') sel.cx -= st;
+      if (e.key === 'ArrowRight') sel.cx += st;
+      if (e.key === 'ArrowUp') sel.cz += st;
+      if (e.key === 'ArrowDown') sel.cz -= st;
+      syncParams(); render(); save();
+      e.preventDefault();
+    }
+  });
+
+  window.addEventListener('keyup', function (e) {
+    if (e.code === 'Space') spaceDown = false;
+  });
+
+  /* ---------------- 对称 / 剪贴板 ---------------- */
+  function toggleMirror() {
+    mirror = !mirror;
+    render(); save();
+    setStatus(mirror ? '已开启：关于 Z 轴对称' : '已关闭对称');
+  }
+
+  function paste() {
+    if (!clip) return;
+    try {
+      const o = JSON.parse(clip);
+      snapshot();
+      o.id = nextId();
+      o.cx += 0.1; o.cz += 0.1;
+      shapes.push(o);
+      sel = o;
+      syncAll(); render(); save();
+      setStatus('已粘贴 ' + NAMES[o.type]);
+    } catch (err) {}
+  }
+
+  /* ---------------- 轮廓提取（marching squares） ---------------- */
+  function extractContours() {
+    if (!shapes.length) { setStatus('没有图形'); return []; }
+    const R = sectionRaster();
+    if (!R) { setStatus('没有图形'); return []; }
+
+    const gw = R.w, gh = R.h;
+    const data = R.ctx.getImageData(0, 0, gw, gh).data;
+    const g = new Uint8Array(gw * gh);
+    for (let j = 0; j < gh; j++) {
+      const row = j * gw;
+      for (let i = 0; i < gw; i++) g[row + i] = data[(row + i) * 4 + 3] > 127 ? 1 : 0;
+    }
+
+    const adj = new Map();
+    const push = function (a, b) {
+      const ka = a[0] + ',' + a[1], kb = b[0] + ',' + b[1];
+      if (!adj.has(ka)) adj.set(ka, []);
+      if (!adj.has(kb)) adj.set(kb, []);
+      adj.get(ka).push({ to: kb, pt: a });
+      adj.get(kb).push({ to: ka, pt: b });
+    };
+    const edgeKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+
+    for (let j = 0; j < gh - 1; j++) {
+      for (let i = 0; i < gw - 1; i++) {
+        const a = g[j * gw + i], b = g[j * gw + i + 1];
+        const c = g[(j + 1) * gw + i + 1], d = g[(j + 1) * gw + i];
+        const idx = (a << 3) | (b << 2) | (c << 1) | d;
+        if (idx === 0 || idx === 15) continue;
+        const T = [2 * i + 1, 2 * j], R = [2 * i + 2, 2 * j + 1];
+        const B = [2 * i + 1, 2 * j + 2], L = [2 * i, 2 * j + 1];
+        switch (idx) {
+          case 1: case 14: push(L, B); break;
+          case 2: case 13: push(B, R); break;
+          case 3: case 12: push(L, R); break;
+          case 4: case 11: push(T, R); break;
+          case 6: case 9: push(T, B); break;
+          case 7: case 8: push(L, T); break;
+          case 5: push(L, T); push(R, B); break;
+          case 10: push(L, B); push(T, R); break;
+        }
+      }
+    }
+
+    const used = new Set();
+    const rings = [];
+    for (const entry of adj) {
+      const key = entry[0], list = entry[1];
+      for (const e0 of list) {
+        if (used.has(edgeKey(key, e0.to))) continue;
+        const pts = [];
+        let ck = key, ce = e0;
+        while (ce) {
+          used.add(edgeKey(ck, ce.to));
+          pts.push([ce.pt[0] / 2, ce.pt[1] / 2]);   // CSS px
+          const nk = ce.to;
+          let nxt = null;
+          const cands = adj.get(nk) || [];
+          for (const c2 of cands) if (!used.has(edgeKey(nk, c2.to))) { nxt = c2; break; }
+          ck = nk; ce = nxt;
+        }
+        if (pts.length >= 3) rings.push(pts);
+      }
+    }
+
+    // 先在像素下简化，再换算成米；丢掉碎片，面积从大到小
+    const out = rings.map(r => rdp(r, 1.2))
+      .filter(r => r.length >= 3 && Math.abs(shoelace(r)) >= 20)
+      .sort(function (a, b) { return Math.abs(shoelace(b)) - Math.abs(shoelace(a)); })
+      .map(function (r) {
+        return r.map(function (p) {
+          return [(p[0] - gw / 2) / R.vv.zoom + R.vv.x,
+                  (gh / 2 - p[1]) / R.vv.zoom + R.vv.z];
+        });
+      });
+
+    lastRings = out;
+    const verts = out.reduce((n, r) => n + r.length, 0);
+    const area = out.reduce((s2, r) => s2 + Math.abs(shoelace(r)), 0);
+    setStatus('轮廓 ' + out.length + ' 环 · ' + verts + ' 顶点 · 面积 ' + fx(area) + ' m²');
+    return out;
+  }
+
+  function shoelace(r) {
+    let a = 0;
+    for (let i = 0; i < r.length; i++) {
+      const p = r[i], o = r[(i + 1) % r.length];
+      a += p[0] * o[1] - o[0] * p[1];
+    }
+    return a / 2;
+  }
+
+  function rdp(pts, eps) {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length);
+    keep[0] = keep[pts.length - 1] = 1;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const seg = stack.pop();
+      const i = seg[0], j = seg[1];
+      let maxD = -1, idx = -1;
+      const ax = pts[i][0], ay = pts[i][1], bx = pts[j][0], by = pts[j][1];
+      const dx = bx - ax, dy = by - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      for (let k = i + 1; k < j; k++) {
+        const d = Math.abs(dy * (pts[k][0] - ax) - dx * (pts[k][1] - ay)) / len;
+        if (d > maxD) { maxD = d; idx = k; }
+      }
+      if (maxD > eps && idx > 0) {
+        keep[idx] = 1;
+        stack.push([i, idx], [idx, j]);
+      }
+    }
+    const out = [];
+    for (let k = 0; k < pts.length; k++) if (keep[k]) out.push(pts[k]);
+    return out;
+  }
+
+  function setStatus(t) { statusEl.textContent = t; }
+
+  /* ---------------- 轮廓 → 多边形 / 导入 ---------------- */
+  function ringsToShapes(rings) {
+    if (!rings || !rings.length) return 0;
+    rings = rings.filter(function (r) { return r.length >= 3; })
+      .sort(function (a, b) { return Math.abs(shoelace(b)) - Math.abs(shoelace(a)); });
+    if (!rings.length) return 0;
+
+    snapshot();
+    const made = [];
+    rings.forEach(function (r, i) {
+      let ax = 0, az = 0;
+      for (const p of r) { ax += p[0]; az += p[1]; }
+      ax /= r.length; az /= r.length;
+      const s = {
+        id: nextId(), type: 'poly', cx: ax, cz: az, rot: 0,
+        pts: r.map(function (p) { return [p[0] - ax, p[1] - az]; }),
+        w: 1, h: 1, op: i === 0 ? 'union' : 'sub'
+      };
+      fitPoly(s);
+      shapes.push(s);
+      made.push(s);
+    });
+    sel = made[0] || null;
+    syncAll(); render(); save();
+    setStatus('已转为 ' + made.length + ' 个多边形（可拖动顶点）');
+    return made.length;
+  }
+
+  /* ---------------- 工具栏 ---------------- */
+  document.querySelectorAll('[data-add]').forEach(function (b) {
+    b.addEventListener('click', function () { addShape(b.dataset.add); });
+  });
+
+  document.getElementById('undo').addEventListener('click', undo);
+  document.getElementById('redo').addEventListener('click', redo);
+  document.getElementById('dup').addEventListener('click', function () {
+    duplicateShape(sel, 0.1, 0.1); render(); save();
+  });
+
+  const snapBtn = document.getElementById('snap');
+  function syncSnap() {
+    snapBtn.className = snap ? 'on' : '';
+    gridEl.value = String(gridStep);
+  }
+  function toggleSnap() { snap = !snap; syncSnap(); save(); }
+  snapBtn.addEventListener('click', toggleSnap);
+
+  gridEl.addEventListener('change', function () {
+    const v = parseFloat(gridEl.value);
+    if (v > 0) gridStep = v;
+    render(); save();
+  });
+
+  document.getElementById('mir').addEventListener('click', toggleMirror);
+
+  document.getElementById('alignX').addEventListener('click', function () {
+    if (!sel) { setStatus('先选中一个图形'); return; }
+    snapshot();
+    sel.cx = 0;
+    syncParams(); render(); save();
+  });
+  document.getElementById('alignZ').addEventListener('click', function () {
+    if (!sel) { setStatus('先选中一个图形'); return; }
+    snapshot();
+    const b = worldBBox(sel);
+    sel.cz -= b.z0;                 // 最低点落到 z = 0
+    syncParams(); render(); save();
+  });
+
+  document.getElementById('vreset').addEventListener('click', resetView);
+  document.getElementById('vfit').addEventListener('click', fitView);
+
+  document.getElementById('clear').addEventListener('click', function () {
+    if (!shapes.length) return;
+    snapshot();
+    shapes = []; sel = null; lastRings = null; setStatus('');
+    syncAll(); render(); save();
+  });
+
+  document.getElementById('export').addEventListener('click', function () {
+    const c = document.createElement('canvas');
+    c.width = cv.width; c.height = cv.height;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0b0e13';
+    g.fillRect(0, 0, c.width, c.height);
+    if (shapes.length) { composite(); g.drawImage(acc, 0, 0); }
+    const a = document.createElement('a');
+    a.download = '剖面.png';
+    a.href = c.toDataURL('image/png');
+    a.click();
+  });
+
+  document.getElementById('extract').addEventListener('click', function () {
+    const rings = extractContours();
+    if (!rings.length) return;
+    const json = JSON.stringify({ unit: 'm', rings }, null, 0);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(json).then(
+        function () { setStatus('轮廓 ' + rings.length + ' 环（已复制 JSON 到剪贴板）'); },
+        function () { console.log(json); }
+      );
+    } else {
+      console.log(json);
+    }
+  });
+
+  document.getElementById('topoly').addEventListener('click', function () {
+    const rings = extractContours();
+    if (rings.length) ringsToShapes(rings);
+  });
+
+  const fileEl = document.getElementById('file');
+  document.getElementById('import').addEventListener('click', function () { fileEl.click(); });
+  fileEl.addEventListener('change', function () {
+    const f = fileEl.files && fileEl.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = function () {
+      try {
+        const d = JSON.parse(String(rd.result));
+        const rings = Array.isArray(d) ? d : (d && d.rings);
+        if (!Array.isArray(rings) || !rings.length) { setStatus('文件里没有 rings'); return; }
+        ringsToShapes(rings);
+      } catch (err) {
+        setStatus('JSON 解析失败');
+      }
+      fileEl.value = '';
+    };
+    rd.readAsText(f);
+  });
+
+  /* 导出给船舶稳性实验台的米制剖面：格式见 剖面交换格式.md */
+  document.getElementById('sectjson').addEventListener('click', function () {
+    const rings = extractContours();
+    if (!rings.length) return;
+
+    const clean = function (r) {
+      const out = [];
+      for (const p of r) {
+        const l = out[out.length - 1];
+        if (!l || Math.hypot(p[0] - l[0], p[1] - l[1]) > 1e-4) out.push([r3(p[0]), r3(p[1])]);
+      }
+      if (out.length > 2 &&
+          Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) < 1e-4) out.pop();
+      return out;
+    };
+    const rr = rings.map(clean).filter(r => r.length >= 3);
+    if (!rr.length) { setStatus('轮廓点太少，无法导出'); return; }
+
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, area = 0;
+    rr.forEach(function (r, i) {
+      area += (i === 0 ? 1 : -1) * Math.abs(shoelace(r));
+      for (const p of r) {
+        if (p[0] < x0) x0 = p[0];
+        if (p[0] > x1) x1 = p[0];
+        if (p[1] < z0) z0 = p[1];
+        if (p[1] > z1) z1 = p[1];
+      }
+    });
+
+    const data = {
+      format: 'ship-section',
+      version: 1,
+      unit: 'm',
+      section: { outer: rr[0], holes: rr.slice(1) },
+      meta: {
+        source: '布尔图形',
+        created: new Date().toISOString(),
+        bbox: { x0: r3(x0), x1: r3(x1), z0: r3(z0), z1: r3(z1) },
+        area: r3(area),
+        cg: cgInfo ? [r3(cgInfo.x), r3(cgInfo.z)] : null
+      }
+    };
+
+    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.download = '剖面-稳性.json';
+    a.href = URL.createObjectURL(blob);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    setStatus('已导出剖面 · ' + rr[0].length + ' 顶点' +
+              (rr.length > 1 ? ' · ' + (rr.length - 1) + ' 个洞' : '') +
+              ' · 面积 ' + fx(area) + ' m²');
+  });
+
+  document.getElementById('svg').addEventListener('click', function () {
+    const rings = lastRings || extractContours();
+    if (!rings.length) return;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const r of rings) for (const p of r) {
+      if (p[0] < x0) x0 = p[0];
+      if (p[0] > x1) x1 = p[0];
+      if (p[1] < z0) z0 = p[1];
+      if (p[1] > z1) z1 = p[1];
+    }
+    const w = Math.max(0.001, x1 - x0), h = Math.max(0.001, z1 - z0);
+    // SVG 的 y 向下：点写成 (x, -z)，viewBox 同步翻转
+    const d = rings.map(function (r) {
+      return 'M' + r.map(function (p) { return fx3(p[0]) + ',' + fx3(-p[1]); }).join('L') + 'Z';
+    }).join('');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + fx3(w * 1000) + 'mm" height="' +
+      fx3(h * 1000) + 'mm" viewBox="' + fx3(x0) + ' ' + fx3(-z1) + ' ' + fx3(w) + ' ' + fx3(h) + '">' +
+      '<path d="' + d + '" fill="' + fillEl.value + '" fill-rule="evenodd"/></svg>';
+    const a = document.createElement('a');
+    a.download = '剖面.svg';
+    a.href = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    a.click();
+  });
+
+  fillEl.addEventListener('input', function () { lastRings = null; render(); save(); });
+  window.addEventListener('resize', resize);
+
+  /* ---------------- 启动 ---------------- */
+  load();
+  syncSnap();
+  resize();
+  if (!shapes.length) {
+    // 示例：半宽船体剖面（矩形切去底部圆角），开启 Z 轴对称
+    shapes = [
+      { id: nextId(), type: 'rect', cx: 1.5, cz: 1.2, w: 3.0, h: 2.4, rot: 0, op: 'union' },
+      { id: nextId(), type: 'circle', cx: 3.0, cz: 0, w: 1.6, h: 1.6, rot: 0, op: 'sub' }
+    ];
+    mirror = true;
+    sel = shapes[0];
+  }
+  syncSnap();
+  syncAll();
+  updateBtns();
+  render();
+})();
+</script>
+</body>
+</html>

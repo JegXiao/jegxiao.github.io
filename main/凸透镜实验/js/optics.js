@@ -74,47 +74,111 @@ window.LSOPT = (function () {
   }
 
   /* 光屏光照图：屏上每一点 → 右表面折射 → 玻璃内 → 左表面折射 → 灯板
-     内层用标量运算，避免逐样本分配数组（这是整页最耗时的部分）。 */
-  function lightMap(st, MW, MH, N, ledCols) {
+     拆成「建上下文 / 逐行推进 / 打包」三步，可以分帧算，避免一次性长任务卡顿。 */
+  function mapContext(st, MW, MH, N, ledCols, reuse) {
     const sph = window.LSC.lensSpheres(st.lensX);
     const S = window.LSC.SCR;
     const AX = sph.A[0], BX = sph.B[0];
     const LY = L.Y, R = L.R, AP = L.AP, TC = L.TC;
     const R2 = R * R, AP2 = AP * AP;
-    const etaIn = 1 / N_GLASS, etaOut = N_GLASS;
+
+    let ctx = reuse;
+    if (!ctx || ctx.W !== MW || ctx.H !== MH) {
+      ctx = { W: MW, H: MH,
+              er: new Float32Array(MW * MH),
+              eg: new Float32Array(MW * MH),
+              eb: new Float32Array(MW * MH) };
+    } else {
+      ctx.er.fill(0); ctx.eg.fill(0); ctx.eb.fill(0);
+    }
+
+    ctx.N = N; ctx.row = 0; ctx.maxE = 0;
+    ctx.AX = AX; ctx.BX = BX; ctx.LY = LY; ctx.R = R; ctx.AP = AP; ctx.TC = TC;
+    ctx.R2 = R2;
+    ctx.etaIn = 1 / N_GLASS; ctx.etaOut = N_GLASS;
+    ctx.ledX = st.ledX; ctx.scrX = st.scrX;
+    ctx.LEDL = window.LSC.LED.L;
+    ctx.apArea = Math.PI * AP2;
+    ctx.COL = ledCols || [];
+    ctx.S = S;
 
     const ys = [], zs = [];
     for (let k = 0; k < window.LSC.fShape.length; k++) {
       ys.push(window.LSC.ledY[window.LSC.fShape[k][0]]);
       zs.push(window.LSC.ledZ[window.LSC.fShape[k][1]]);
     }
-    const ledX = st.ledX, LEDL = window.LSC.LED.L;
-    const apArea = Math.PI * AP2;
+    ctx.ys = ys; ctx.zs = zs;
 
-    const ER = new Float32Array(MW * MH);
-    const EG = new Float32Array(MW * MH);
-    const EB = new Float32Array(MW * MH);
-    const COL = ledCols || [];
-    let maxE = 0;
+    /* 灯珠网格：行/列间距均匀，命中测试可以 O(1) 定位到格点，
+       不用逐颗比较（间距 10 mm > 半径 3 mm，最近格点就是唯一可能的灯珠） */
+    const GY = window.LSC.ledY, GZ = window.LSC.ledZ;
+    ctx.gy0 = GY[0]; ctx.gyStep = GY[1] - GY[0];
+    ctx.gz0 = GZ[0]; ctx.gzStep = GZ[1] - GZ[0];
+    ctx.gRows = GY.length; ctx.gCols = GZ.length;
+    const ledIdx = new Int8Array(GY.length * GZ.length).fill(-1);
+    for (let k = 0; k < window.LSC.fShape.length; k++) {
+      ledIdx[window.LSC.fShape[k][0] * GZ.length + window.LSC.fShape[k][1]] = k;
+    }
+    ctx.ledIdx = ledIdx;
 
-    // 采样点直接预计算：径向等面积分层 + Halton(2) 方位角。
-    // 每个纹素用同一组镜面采样点 —— 确定性求积，画面平滑且省掉逐样本的三角函数。
+    // 采样点预计算：径向等面积分层 + Halton(2) 方位角（确定性求积，无逐样本三角函数）
+    // 右表面的法线只跟采样点有关，一并算好，省掉每条光线的三次除法
     const PX = new Float32Array(N), PY = new Float32Array(N), PZ = new Float32Array(N);
+    const NX = new Float32Array(N), NY = new Float32Array(N), NZ = new Float32Array(N);
     for (let s = 0; s < N; s++) {
       const rr = Math.sqrt((s + 0.5) / N) * AP * 0.985;
       let q = s + 1, f = 1, u2 = 0;
       while (q > 0) { f /= 2; u2 += f * (q % 2); q = Math.floor(q / 2); }
       const th = u2 * Math.PI * 2;
-      PX[s] = AX + Math.sqrt(R2 - rr * rr);
-      PY[s] = LY + rr * Math.cos(th);
-      PZ[s] = rr * Math.sin(th);
+      const px = AX + Math.sqrt(R2 - rr * rr);
+      const py = LY + rr * Math.cos(th);
+      const pz = rr * Math.sin(th);
+      PX[s] = px; PY[s] = py; PZ[s] = pz;
+      NX[s] = (px - AX) / R; NY[s] = (py - LY) / R; NZ[s] = pz / R;
     }
+    ctx.PX = PX; ctx.PY = PY; ctx.PZ = PZ;
+    ctx.NX = NX; ctx.NY = NY; ctx.NZ = NZ;
 
-    for (let j = 0; j < MH; j++) {
-      const sy = S.y0 + (j + 0.5) / MH * (S.y1 - S.y0);
-      for (let i = 0; i < MW; i++) {
-        const sz = S.z0 + (i + 0.5) / MW * (S.z1 - S.z0);
-        const sx = st.scrX;
+    /* 交给 Worker 的"精简参数包"：只含算图需要的东西，不含结果数组，
+       结构克隆每帧只有几百字节 */
+    ctx.K = {
+      W: MW, H: MH, N: N, S: S,
+      scrX: st.scrX, ledX: st.ledX, LEDL: ctx.LEDL, apArea: ctx.apArea,
+      AX: AX, BX: BX, LY: LY, R: R, TC: TC, AP: AP, R2: R2,
+      etaIn: ctx.etaIn, etaOut: ctx.etaOut,
+      PX: PX, PY: PY, PZ: PZ, NX: NX, NY: NY, NZ: NZ,
+      ys: ys, zs: zs,
+      gy0: ctx.gy0, gyStep: ctx.gyStep, gz0: ctx.gz0, gzStep: ctx.gzStep,
+      gRows: ctx.gRows, gCols: ctx.gCols, ledIdx: ledIdx,
+      COL: ctx.COL
+    };
+    return ctx;
+  }
+
+  /* 算若干整行（row0..row1）。这个函数不引用模块作用域，所以既能主线程直接调用，
+     也能 toString() 后作为 Worker 源码——只有一份物理实现，不会两边跑偏。 */
+  function rowBand(K, row0, row1) {
+    const W = K.W, H = K.H, N = K.N, S = K.S;
+    const BX = K.BX, LY = K.LY, R = K.R, TC = K.TC, AP = K.AP, R2 = K.R2;
+    const etaIn = K.etaIn, etaOut = K.etaOut, apArea = K.apArea, LEDL = K.LEDL;
+    const PX = K.PX, PY = K.PY, PZ = K.PZ, ys = K.ys, zs = K.zs;
+    const NX = K.NX, NY = K.NY, NZ = K.NZ;
+    const gy0 = K.gy0, gyStep = K.gyStep, gz0 = K.gz0, gzStep = K.gzStep;
+    const gRows = K.gRows, gCols = K.gCols, ledIdx = K.ledIdx;
+    const COL = K.COL, scrX = K.scrX, ledX = K.ledX;
+
+    const rows = row1 - row0;
+    const er3 = new Float32Array(rows * W);
+    const eg3 = new Float32Array(rows * W);
+    const eb3 = new Float32Array(rows * W);
+    let maxE = 0;
+
+    for (let jj = 0; jj < rows; jj++) {
+      const j = row0 + jj;
+      const sy = S.y0 + (j + 0.5) / H * (S.y1 - S.y0);
+      for (let i = 0; i < W; i++) {
+        const sz = S.z0 + (i + 0.5) / W * (S.z1 - S.z0);
+        const sx = scrX;
         let er = 0, eg = 0, eb = 0;
 
         for (let s = 0; s < N; s++) {
@@ -124,7 +188,7 @@ window.LSOPT = (function () {
           const dist = Math.sqrt(dx*dx + dy*dy + dz*dz) || 1;
           dx /= dist; dy /= dist; dz /= dist;
 
-          let nx = (px - AX) / R, ny = (py - LY) / R, nz = pz / R;
+          let nx = NX[s], ny = NY[s], nz = NZ[s];
           if (nx*dx + ny*dy + nz*dz > 0) { nx = -nx; ny = -ny; nz = -nz; }
           let cosI = -(nx*dx + ny*dy + nz*dz);
           let kk = 1 - etaIn*etaIn*(1 - cosI*cosI);
@@ -163,9 +227,14 @@ window.LSOPT = (function () {
           const hy = qy + ey*tLED, hz = qz + ez*tLED;
 
           let hitId = -1;
-          for (let k = 0; k < ys.length; k++) {
-            const ddy = hy - ys[k], ddz = hz - zs[k];
-            if (ddy * ddy + ddz * ddz <= 0.003 * 0.003) { hitId = k; break; }  // 圆形灯珠
+          const ri = ((hy - gy0) / gyStep + 0.5) | 0;
+          const ci = ((hz - gz0) / gzStep + 0.5) | 0;
+          if (ri >= 0 && ri < gRows && ci >= 0 && ci < gCols) {
+            const id2 = ledIdx[ri * gCols + ci];
+            if (id2 >= 0) {
+              const ddy = hy - ys[id2], ddz = hz - zs[id2];
+              if (ddy * ddy + ddz * ddz <= 9e-6) hitId = id2;
+            }
           }
           if (hitId < 0) continue;
 
@@ -176,17 +245,50 @@ window.LSOPT = (function () {
           er += w * c[0]; eg += w * c[1]; eb += w * c[2];
         }
 
-        const id = j * MW + i;
-        ER[id] = er; EG[id] = eg; EB[id] = eb;
+        const id = jj * W + i;
+        er3[id] = er; eg3[id] = eg; eb3[id] = eb;
         if (er > maxE) maxE = er;
         if (eg > maxE) maxE = eg;
         if (eb > maxE) maxE = eb;
       }
     }
+    return { er: er3, eg: eg3, eb: eb3, maxE: maxE };
+  }
 
-    const data = new Uint8Array(MW * MH * 4);
+  /* 按时间预算逐行推进（主线程路径）；返回是否全部算完 */
+  function mapRows(ctx, budgetMs) {
+    if (ctx.row >= ctx.H) return true;
+    const t0 = performance.now();
+    const W = ctx.W, MH = ctx.H, K = ctx.K;
+    // 横带行数按"每行光线数"折算，重设置下也只是一小段，免得一次超预算太多
+    const band = Math.max(1, Math.min(8, Math.round(60000 / Math.max(1, W * ctx.N))));
+    while (ctx.row < MH) {
+      const r0 = ctx.row, r1 = Math.min(MH, r0 + band);
+      const b = rowBand(K, r0, r1);
+      ctx.er.set(b.er, r0 * W);
+      ctx.eg.set(b.eg, r0 * W);
+      ctx.eb.set(b.eb, r0 * W);
+      if (b.maxE > ctx.maxE) ctx.maxE = b.maxE;
+      ctx.row = r1;
+      if (performance.now() - t0 >= budgetMs) break;
+    }
+    return ctx.row >= MH;
+  }
+
+  /* Worker 源码：和上面同一份 rowBand，一条消息算一条横带 */
+  function workerSource() {
+    return 'self.onmessage=function(ev){var d=ev.data;' +
+           'var b=(' + rowBand.toString() + ')(d.K,d.row0,d.row1);' +
+           'self.postMessage(b,[b.er.buffer,b.eg.buffer,b.eb.buffer]);};';
+  }
+
+  function mapPack(ctx) {
+    const MW = ctx.W, MH = ctx.H, maxE = ctx.maxE;
+    const ER = ctx.er, EG = ctx.eg, EB = ctx.eb;
+    let data = ctx.packed;                       // 复用同一条缓冲，别每帧丢 480 KB
+    if (!data || data.length !== MW * MH * 4) data = ctx.packed = new Uint8Array(MW * MH * 4);
+    const s2 = maxE > 0 ? 255 / maxE : 0;
     for (let k = 0; k < ER.length; k++) {
-      const s2 = maxE > 0 ? 255 / maxE : 0;
       data[k*4]   = Math.round(ER[k] * s2);
       data[k*4+1] = Math.round(EG[k] * s2);
       data[k*4+2] = Math.round(EB[k] * s2);
@@ -195,8 +297,15 @@ window.LSOPT = (function () {
     return { data, w: MW, h: MH, maxE };
   }
 
+  /* 一次性算完（轻量设置时用） */
+  function lightMap(st, MW, MH, N, cols, reuse) {
+    const ctx = mapContext(st, MW, MH, N, cols, reuse);
+    mapRows(ctx, 1e9);
+    return mapPack(ctx);
+  }
+
   /* 给定光源 a、光屏 b 与焦距 f，解出两个能成像的透镜位置
-   1/f = 1/(L−a) + 1/(b−L)  ⇒  t² − S t + f S = 0,  t = L − a      */
+     1/f = 1/(L−a) + 1/(b−L)  ⇒  t² − S t + f S = 0,  t = L − a */
   function lensPositions(a, b, f) {
     const S = b - a;
     if (!(S > 0)) return [];
@@ -206,5 +315,6 @@ window.LSOPT = (function () {
     return [a + (S - r) / 2, a + (S + r) / 2];
   }
 
-  return { focalLength, lightMap, throughLens, refract, lensPositions };
+  return { focalLength, lightMap, mapContext, mapRows, mapPack, workerSource,
+           throughLens, refract, lensPositions };
 })();

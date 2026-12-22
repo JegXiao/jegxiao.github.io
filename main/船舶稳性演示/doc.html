@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>实验说明 · 船舶稳性 / 剖面绘图</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='84'>📄</text></svg>">
+<style>
+  :root{ --bg:#070b12; --card:#0e1623; --line:#1d2a3c; --txt:#e6edf7; --mut:#8b9bb4; --acc:#4da3ff; }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%, #122033 0%, #070b12 62%);
+    color:var(--txt); font:14px/1.75 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased; min-height:100vh;
+  }
+  .page{max-width:900px;margin:0 auto;padding:18px 20px 60px}
+  header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line)}
+  .back{color:var(--mut);text-decoration:none;font-size:12.5px;border:1px solid var(--line);
+    border-radius:999px;padding:4px 12px;background:rgba(14,22,35,.8)}
+  .back:hover{color:#cfe6ff;border-color:#3c74a8}
+  .tabs{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+  .tabs a{font-size:12.5px;color:var(--mut);text-decoration:none;padding:4px 12px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(14,22,35,.8);cursor:pointer}
+  .tabs a.on{color:#dff0ff;border-color:#3c74a8;background:#14253c}
+  .tabs a:hover{color:#cfe6ff}
+  main{padding-top:6px}
+  h1{font-size:22px;margin:24px 0 10px;letter-spacing:.3px}
+  h2{font-size:16.5px;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  h3{font-size:14.5px;margin:18px 0 6px;color:#cfe6ff}
+  h4{font-size:13.5px;margin:14px 0 4px;color:#bcd2ea}
+  p{margin:9px 0;color:#c9d6e8}
+  a{color:var(--acc);text-decoration:none}
+  a:hover{text-decoration:underline}
+  strong{color:#fff;font-weight:600}
+  code{font-family:Consolas,monospace;font-size:12.5px;background:#132033;border:1px solid #1f3147;
+    border-radius:4px;padding:1px 5px;color:#bcd9ff}
+  pre.code{background:#0b1420;border:1px solid #1b2a3d;border-radius:8px;padding:12px 14px;overflow:auto}
+  pre.code code{background:none;border:none;padding:0;color:#a9c7e8;font-size:12.5px;line-height:1.6}
+  .tw{overflow-x:auto;margin:12px 0}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border:1px solid #22344a;padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:#101c2b;color:#cfe6ff;font-weight:600;white-space:nowrap}
+  td{color:#c2d1e4}
+  tr:nth-child(even) td{background:rgba(16,28,43,.45)}
+  ul,ol{margin:8px 0 8px 22px;padding:0;color:#c9d6e8}
+  li{margin:4px 0}
+  blockquote{margin:12px 0;padding:8px 14px;border-left:3px solid #3c74a8;background:#0f1b2b;
+    color:#b9cbe0;border-radius:0 6px 6px 0}
+  hr{border:none;border-top:1px solid var(--line);margin:24px 0}
+  .loading,.err{color:var(--mut);font-size:13px}
+  .err{color:#ff8a6b;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <a class="back" href="船舶稳性演示.html">← 返回演示</a>
+    <nav class="tabs" id="tabs"></nav>
+  </header>
+  <main id="doc"><p class="loading">加载中…</p></main>
+</div>
+<script>
+(function(){
+  'use strict';
+
+  // 本页只渲染同目录的这两份文档；都是本项目自己的 md，不联网
+  const FILES = [['README.md', '实验说明'], ['剖面交换格式.md', '交换格式 v1']];
+  const docEl = document.getElementById('doc');
+  const tabsEl = document.getElementById('tabs');
+
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  /* ---- 行内：代码 / 链接 / 粗体 ---- */
+  function inline(s){
+    const codes = [];
+    s = s.replace(/`([^`]+)`/g, function(m, c){
+      codes.push(c);
+      return '\u0000' + (codes.length - 1) + '\u0000';
+    });
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function(m, t, u){
+      const isMd = /\.md$/i.test(u);
+      const href = isMd ? '?f=' + encodeURIComponent(u) : u;
+      const ext = /^https?:/i.test(u) ? ' target="_blank" rel="noopener"' : '';
+      return '<a href="' + href + '"' + ext + '>' + t + '</a>';
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/\u0000(\d+)\u0000/g, function(m, i){
+      return '<code>' + esc(codes[+i]) + '</code>';
+    });
+    return s;
+  }
+
+  const isTableSep = l => /^\s*\|[\s:|-]+\|\s*$/.test(l);
+  const isTableRow = l => /^\s*\|/.test(l);
+  const isHeading  = l => /^#{1,4}\s+/.test(l);
+  const isList     = l => /^\s*([-*]|\d+\.)\s+/.test(l);
+
+  /* ---- 块级：标题 / 表格 / 列表 / 代码 / 引用 / 段落 ---- */
+  function render(md){
+    const lines = md.replace(/\r\n/g, '\n').split('\n');
+    let out = '', i = 0;
+
+    while (i < lines.length){
+      const ln = lines[i];
+
+      if (!ln.trim()){ i++; continue; }
+
+      // 代码块
+      if (/^```/.test(ln)){
+        const lang = ln.slice(3).trim();
+        const buf = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+        i++;
+        out += '<pre class="code"><code>' + esc(buf.join('\n')) + '</code></pre>';
+        continue;
+      }
+
+      // 分隔线
+      if (/^\s*---+\s*$/.test(ln)){ out += '<hr>'; i++; continue; }
+
+      // 标题
+      const hm = ln.match(/^(#{1,4})\s+(.*)$/);
+      if (hm){
+        const n = hm[1].length;
+        out += '<h' + n + '>' + inline(esc(hm[2])) + '</h' + n + '>';
+        i++; continue;
+      }
+
+      // 表格
+      if (isTableRow(ln) && i + 1 < lines.length && isTableSep(lines[i + 1])){
+        const rows = [];
+        while (i < lines.length && isTableRow(lines[i])) rows.push(lines[i++]);
+        const cells = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+        const head = cells(rows[0]);
+        const body = rows.slice(2).map(cells);
+        out += '<div class="tw"><table><thead><tr>' +
+          head.map(c => '<th>' + inline(esc(c)) + '</th>').join('') +
+          '</tr></thead><tbody>' +
+          body.map(r => '<tr>' + r.map(c => '<td>' + inline(esc(c)) + '</td>').join('') + '</tr>').join('') +
+          '</tbody></table></div>';
+        continue;
+      }
+
+      // 引用
+      if (/^>\s?/.test(ln)){
+        const q = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) q.push(lines[i++].replace(/^>\s?/, ''));
+        out += '<blockquote>' + inline(esc(q.join(' '))) + '</blockquote>';
+        continue;
+      }
+
+      // 列表
+      if (isList(ln)){
+        const ordered = /^\s*\d+\./.test(ln);
+        const items = [];
+        while (i < lines.length && isList(lines[i])){
+          items.push(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, ''));
+        }
+        out += (ordered ? '<ol>' : '<ul>') +
+          items.map(t => '<li>' + inline(esc(t)) + '</li>').join('') +
+          (ordered ? '</ol>' : '</ul>');
+        continue;
+      }
+
+      // 段落（吃到空行或下一个块）
+      const para = [];
+      while (i < lines.length && lines[i].trim() &&
+             !/^```/.test(lines[i]) && !isHeading(lines[i]) && !isTableRow(lines[i]) &&
+             !/^>\s?/.test(lines[i]) && !isList(lines[i]) && !/^\s*---+\s*$/.test(lines[i])){
+        para.push(lines[i++]);
+      }
+      if (!para.length){ i++; continue; }
+      out += '<p>' + inline(esc(para.join(' '))) + '</p>';
+    }
+    return out;
+  }
+
+  function setFile(f){
+    const hit = FILES.find(x => x[0] === f) || FILES[0];
+    f = hit[0];
+
+    Array.prototype.forEach.call(tabsEl.children, a => a.classList.toggle('on', a.dataset.f === f));
+    try { history.replaceState(null, '', '?f=' + encodeURIComponent(f)); } catch(e){}
+
+    docEl.innerHTML = '<p class="loading">加载中…</p>';
+    fetch(f, { cache: 'no-store' })
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(md => {
+        docEl.innerHTML = render(md);
+        document.title = hit[1] + ' · 船舶稳性 / 剖面绘图';
+        window.scrollTo(0, 0);
+      })
+      .catch(e => {
+        docEl.innerHTML = '<p class="err">读取失败：' + esc(e.message || e) +
+          '<br>直接双击打开（file://）时浏览器不允许读取同目录文件；用本地服务器或线上访问即可。</p>';
+      });
+  }
+
+  FILES.forEach(function(item){
+    const a = document.createElement('a');
+    a.textContent = item[1];
+    a.dataset.f = item[0];
+    a.href = '?f=' + encodeURIComponent(item[0]);
+    a.addEventListener('click', function(e){ e.preventDefault(); setFile(item[0]); });
+    tabsEl.appendChild(a);
+  });
+
+  // 文档里的 .md 链接在页内切换，不整页跳转
+  docEl.addEventListener('click', function(e){
+    const a = e.target.closest('a');
+    if (!a) return;
+    const h = a.getAttribute('href') || '';
+    if (h.indexOf('?f=') === 0){
+      e.preventDefault();
+      setFile(decodeURIComponent(h.slice(3)));
+    }
+  });
+
+  const q = new URLSearchParams(location.search).get('f');
+  setFile(q || FILES[0][0]);
+})();
+</script>
+</body>
+</html>

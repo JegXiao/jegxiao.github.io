@@ -76,8 +76,10 @@ openflow/
 | ☀️ 真实光影渲染测试       | 基于物理规律的光影渲染实验 | [访问](https://jegxiao.github.io/main/渲染测试/physical-lighting.html) |
 | 🧩 琉璃地狱拼图          | 拼图小游戏 | [访问](https://jegxiao.github.io/main/琉璃地狱拼图/琉璃地狱拼图.html) |
 | ⌨️ 蓝牙键盘测试          | 蓝牙键盘按键映射 · 快捷键组合 · 无冲测试台 | [访问](https://jegxiao.github.io/main/蓝牙键盘测试/蓝牙键盘测试.html) |
-| ⚓ 船舶稳性演示          | 二维横剖面浮态/稳心演示 · 静动稳性曲线描点 | [访问](https://jegxiao.github.io/main/船舶稳性演示/船舶稳性演示.html) |
-| 🔍 凸透镜光具座          | 三维光具座 · 真实折射成像 · 光路精度可调 | [访问](https://jegxiao.github.io/main/凸透镜光具座/凸透镜光具座.html) |
+| 📐 剖面布尔绘图          | 方形/圆形/三角形 + 布尔运算 · 米制坐标 · 实时重心 | [访问](https://jegxiao.github.io/main/布尔图形/布尔图形.html) |
+| ⚓ 船舶稳性演示          | 二维横剖面浮态/稳心演示 · 静动稳性曲线 · 可导入剖面 JSON | [访问](https://jegxiao.github.io/main/船舶稳性演示/船舶稳性演示.html) |
+| 📄 稳性实验说明          | 船舶稳性实验的使用说明 · 剖面交换格式 v1 | [访问](https://jegxiao.github.io/main/船舶稳性演示/doc.html) |
+| 🔍 凸透镜实验            | 三维光具座 · 真实折射成像 · CPU/GPU 双光路 · 网格精度可调 | [访问](https://jegxiao.github.io/main/凸透镜实验/凸透镜实验.html) |
 
 ---
 

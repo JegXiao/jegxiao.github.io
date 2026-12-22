@@ -327,5 +327,135 @@ void main(){
 `;
 
     return { vs, fs };
+  },
+
+  /* ------------------------------------------------------------
+     光屏光路图（GPU 版）
+     把屏幕每个纹素"经透镜汇聚后落到该点的灯珠光"算成能量值。
+     公式与 js/optics.js 的 rowBand 逐项对应（采样点用同样的径向分层 + Halton(2)），
+     输出 RGBA16F 原始能量，主着色器按 uMapMax = 1 直接用，不再做归一化。
+     ------------------------------------------------------------ */
+  buildMap() {
+    const L = window.LSC.LENS, S = window.LSC.SCR, D = window.LSC.LED;
+
+    const vs = `#version 300 es
+in vec2 aPos;
+void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+    const fs = `#version 300 es
+precision highp float;
+out vec4 outColor;
+
+uniform vec2  uRes;          // 光路图尺寸 W × H
+uniform vec3  uLensA, uLensB;
+uniform float uScrX, uLedX;
+uniform int   uSamples;
+uniform vec3  uLeds[9];
+uniform vec3  uLedCol[9];
+
+const float LENS_R  = ${L.R};
+const float LENS_AP = ${L.AP};
+const float LENS_TC = ${L.TC};
+const float LENS_Y  = ${L.Y};
+
+const float SCR_Y0 = ${S.y0};
+const float SCR_Y1 = ${S.y1};
+const float SCR_Z0 = ${S.z0};
+const float SCR_Z1 = ${S.z1};
+
+const float LED_L  = ${D.L.toFixed(1)};
+const float LED_R  = 0.003;
+const float PI     = 3.14159265;
+const float ETA_IN  = 1.0 / 1.5;   // 空气 → 玻璃
+const float ETA_OUT = 1.5;         // 玻璃 → 空气
+
+/* Halton(base 2)：与 CPU 的位循环同序列 */
+float halton2(int i){
+  float f = 0.5, r = 0.0;
+  for (int k = 0; k < 16; k++){
+    if (i <= 0) break;
+    r += f * float(i - (i / 2) * 2);
+    i /= 2;
+    f *= 0.5;
+  }
+  return r;
+}
+
+void main(){
+  float sz = SCR_Z0 + (gl_FragCoord.x / uRes.x) * (SCR_Z1 - SCR_Z0);
+  float sy = SCR_Y0 + (gl_FragCoord.y / uRes.y) * (SCR_Y1 - SCR_Y0);
+  vec3 sp = vec3(uScrX, sy, sz);
+
+  float N = float(uSamples);
+  float apArea = PI * LENS_AP * LENS_AP;
+  vec3 acc = vec3(0.0);
+
+  for (int k = 0; k < 128; k++){
+    if (k >= uSamples) break;
+
+    float rr = sqrt((float(k) + 0.5) / N) * LENS_AP * 0.985;
+    float th = halton2(k + 1) * (2.0 * PI);
+    vec3 p = vec3(uLensA.x + sqrt(LENS_R * LENS_R - rr * rr),
+                  LENS_Y + rr * cos(th),
+                  rr * sin(th));
+
+    vec3 dv = p - sp;
+    float dist = length(dv);
+    if (dist < 1e-9) continue;
+    vec3 d = dv / dist;
+
+    /* 右表面（靠光屏一侧）折射进玻璃 */
+    vec3 nA = normalize(p - uLensA);
+    if (dot(nA, d) > 0.0) nA = -nA;
+    float cosI = -dot(nA, d);
+    float kk = 1.0 - ETA_IN * ETA_IN * (1.0 - cosI * cosI);
+    if (kk < 0.0) continue;
+    float ff = ETA_IN * cosI - sqrt(kk);
+    vec3 g = ETA_IN * d + ff * nA;
+
+    /* 在玻璃里走到左表面 */
+    vec3 oc = p - uLensB;
+    float b = dot(oc, g);
+    float cc = dot(oc, oc) - LENS_R * LENS_R;
+    float hh = b * b - cc;
+    if (hh < 0.0) continue;
+    float te = -b + sqrt(hh);
+    if (te <= 1e-9) continue;
+    vec3 q = p + g * te;
+    if (abs(q.x - (uLensB.x - LENS_R)) > LENS_TC) continue;
+    if (length(q.yz - vec2(LENS_Y, 0.0)) > LENS_AP) continue;
+
+    /* 左表面折射出玻璃 */
+    vec3 nB = normalize(q - uLensB);
+    if (dot(nB, g) > 0.0) nB = -nB;
+    cosI = -dot(nB, g);
+    kk = 1.0 - ETA_OUT * ETA_OUT * (1.0 - cosI * cosI);
+    if (kk < 0.0) continue;
+    ff = ETA_OUT * cosI - sqrt(kk);
+    vec3 e = ETA_OUT * g + ff * nB;
+    if (e.x >= -1e-9) continue;
+
+    /* 落到灯板上，命中的圆灯珠才发光 */
+    float tLED = (uLedX - q.x) / e.x;
+    if (tLED <= 0.0) continue;
+    vec3 hp = q + e * tLED;
+
+    for (int i = 0; i < 9; i++){
+      vec2 dd = hp.yz - uLeds[i].yz;
+      if (dot(dd, dd) <= LED_R * LED_R){
+        float cosS = max(-d.x, 0.0);
+        float cosL = max(-e.x, 0.0);
+        acc += uLedCol[i] * (LED_L * cosS * cosL * apArea / (dist * dist) / N);
+        break;
+      }
+    }
+  }
+
+  outColor = vec4(acc, 1.0);
+}
+`;
+
+    return { vs, fs };
   }
 };

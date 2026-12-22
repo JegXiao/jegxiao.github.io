@@ -11,12 +11,17 @@ window.LSET = (function () {
 
   const KEY = 'lensBench.quality.v5';
   const LED_DEF = (window.LSCFG && window.LSCFG.color && window.LSCFG.color.led) || '#ff351c';
-  const ASPECT = 4 / 3;                 // 光屏高 / 宽
-  const R_MIN = 1e4, R_MAX = 2e7;       // 总光线数范围（上限留足）
-  const W_MIN = 32, W_MAX = 512;        // 网格宽度范围
-  const N_MIN = 1, N_MAX = 64;          // 每格光线数范围
+  /* 网格高宽比跟着光屏的真实尺寸走（124 mm × 120 mm ≈ 1.03），
+     这样格子是按正方形采样，不再沿用旧的 4:3 */
+  const SCR = (window.LSC && window.LSC.SCR) || { y0: 0.078, y1: 0.202, z0: -0.060, z1: 0.060 };
+  const ASPECT = (SCR.y1 - SCR.y0) / (SCR.z1 - SCR.z0);
+  const R_MIN = 1e4, R_MAX = 1e8;       // 总光线数范围（GPU 模式下这个量级也扛得住）
+  const W_MIN = 32;
+  let wMax = 768;                       // 光屏分辨率（网格宽）上限：CPU 768 / GPU 2048，按模式切换
+  const N_MIN = 1, N_MAX = 128;         // 每格光线数范围
 
-  const DEF = { rays: 12288 * 12, gridW: 96, samples: 12, lock: 'rays',
+  const DEF_W = 160;                    // 默认网格宽度（≈160×165 个格子）
+  const DEF = { rays: DEF_W * Math.round(DEF_W * ASPECT) * 12, gridW: DEF_W, samples: 12, lock: 'rays',
                 refl: 1, exp: 0.45, sens: 1.0,
                 leds: new Array(9).fill(LED_DEF),
                 panelX: 0, panelY: 0 };
@@ -43,7 +48,7 @@ window.LSET = (function () {
     let W = Math.round(cur.gridW), N = Math.round(cur.samples), R = cur.rays;
 
     if (changed === 'grid') {
-      W = clamp(W, W_MIN, W_MAX);
+      W = clamp(W, W_MIN, wMax);
       if (lock === 'rays') {
         N = clamp(Math.round(R / cellsOf(W)), N_MIN, N_MAX);
         R = cellsOf(W) * N;
@@ -53,7 +58,7 @@ window.LSET = (function () {
     } else if (changed === 'samples') {
       N = clamp(N, N_MIN, N_MAX);
       if (lock === 'rays') {
-        W = clamp(Math.round(Math.sqrt(R / (N * ASPECT))), W_MIN, W_MAX);
+        W = clamp(Math.round(Math.sqrt(R / (N * ASPECT))), W_MIN, wMax);
         R = cellsOf(W) * N;
       } else {
         R = cellsOf(W) * N;
@@ -64,7 +69,7 @@ window.LSET = (function () {
         N = clamp(Math.round(R / cellsOf(W)), N_MIN, N_MAX);
         R = cellsOf(W) * N;
       } else if (lock === 'samples') {
-        W = clamp(Math.round(Math.sqrt(R / (N * ASPECT))), W_MIN, W_MAX);
+        W = clamp(Math.round(Math.sqrt(R / (N * ASPECT))), W_MIN, wMax);
         R = cellsOf(W) * N;
       } else {
         N = clamp(Math.round(R / cellsOf(W)), N_MIN, N_MAX);
@@ -89,7 +94,7 @@ window.LSET = (function () {
   function sync() {
     const $ = id => document.getElementById(id);
     const g = $('q-grid'), s = $('q-samples'), r = $('q-rays');
-    if (g) g.value = cur.gridW;
+    if (g) { g.max = wMax; g.value = cur.gridW; }
     if (s) s.value = cur.samples;
     if (r) r.value = rToSlider(cur.rays);
     if ($('q-grid-v')) $('q-grid-v').textContent = cur.gridW + ' × ' + Math.round(cur.gridW * ASPECT);
@@ -122,6 +127,31 @@ window.LSET = (function () {
     try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch (e) {}
   }
 
+  /* 按模式改"光屏分辨率"滑块上限（GPU 模式允许更大）；超出新上限就收回来 */
+  function setGridMax(m) {
+    m = Math.max(W_MIN, Math.round(m));
+    if (m === wMax) return;
+    wMax = m;
+    if (!panel) return;              // init 之前（读档之前）只记上限，别把默认值写回存档
+    const before = cur.gridW;
+    cur.gridW = clamp(cur.gridW, W_MIN, wMax);
+    resolve('grid');
+    sync();
+    save();
+    if (cur.gridW !== before) emit();
+  }
+
+  /* 直接设光屏分辨率（切回 GPU 时恢复用） */
+  function setGrid(w) {
+    w = clamp(Math.round(w), W_MIN, wMax);
+    if (w === cur.gridW) return;
+    cur.gridW = w;
+    resolve('grid');
+    sync();
+    save();
+    emit();
+  }
+
   function get() { return Object.assign({}, cur); }
   function emit() { if (onChange) onChange(get()); }
 
@@ -131,7 +161,7 @@ window.LSET = (function () {
       const raw = localStorage.getItem(KEY);
       const s = raw ? JSON.parse(raw) : null;
       if (s) {
-        if (typeof s.gridW === 'number') cur.gridW = clamp(Math.round(s.gridW), W_MIN, W_MAX);
+        if (typeof s.gridW === 'number') cur.gridW = clamp(Math.round(s.gridW), W_MIN, wMax);
         if (typeof s.samples === 'number') cur.samples = clamp(Math.round(s.samples), N_MIN, N_MAX);
         if (typeof s.rays === 'number') cur.rays = clamp(s.rays, R_MIN, R_MAX);
         if (s.lock === 'rays' || s.lock === 'grid' || s.lock === 'samples') cur.lock = s.lock;
@@ -144,6 +174,11 @@ window.LSET = (function () {
           cur.leds = s.leds.map(function (c) {
             return /^#[0-9a-f]{6}$/i.test(String(c)) ? String(c) : LED_DEF;
           });
+        }
+        /* 从没动过质量档的老存档（旧默认 96×128、每格 12、锁总光线数）
+           直接升到新的默认分辨率；自己调过的保持原样 */
+        if (cur.gridW === 96 && cur.samples === 12 && Math.round(cur.rays) === 147456) {
+          cur.gridW = DEF.gridW; cur.samples = DEF.samples; cur.rays = DEF.rays; cur.lock = DEF.lock;
         }
       }
     } catch (e) {}
@@ -273,7 +308,7 @@ window.LSET = (function () {
   }
 
   return {
-    init, get, setOpen,
+    init, get, setOpen, setGridMax, setGrid,
     isOpen: function () { return open; },
     grid: function () { return [cur.gridW, Math.round(cur.gridW * ASPECT)]; },
     samples: function () { return cur.samples; },

@@ -21,6 +21,12 @@
   header h1{font-size:19px;letter-spacing:.4px;margin:0;font-weight:700}
   header h1 span{font-size:12px;color:var(--mut);font-weight:400;margin-left:8px;letter-spacing:0}
   .sub{margin:3px 0 0;color:var(--mut);font-size:11.5px}
+  header{position:relative}
+  .doc-link{
+    position:absolute;right:0;top:0;font-size:11.5px;color:var(--mut);text-decoration:none;
+    border:1px solid var(--line);border-radius:999px;padding:3px 11px;background:rgba(14,22,35,.85);
+  }
+  .doc-link:hover{color:#cfe6ff;border-color:#3c74a8}
   .sub b{color:#b9cbe4;font-weight:600}
 
   /* 参数区（单行紧凑） */
@@ -83,6 +89,29 @@
     background:#0e1a2a;border:1px solid #1f3048;color:#9fb3cc;
   }
   .presets button:hover{border-color:#4a86c4;color:#dbe9fb}
+  .presets button.import{background:#102338;border-color:#2f5a86;color:#9ed0ff}
+  .presets button.import:hover{border-color:#5aa0e0;color:#dff0ff}
+  .sect-tag{
+    display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#cfe0f7;
+    border:1px solid #3c74a8;background:#14253c;border-radius:999px;padding:2px 4px 2px 10px;
+  }
+  .sect-tag b{font-weight:600;color:#9ed0ff;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sect-tag button{
+    appearance:none;border:none;background:none;color:#8fb0d6;cursor:pointer;
+    font-size:13px;line-height:1;padding:1px 6px;border-radius:999px;
+  }
+  .sect-tag button:hover{color:#eaf3ff;background:rgba(90,140,200,.25)}
+  /* 文件选择器：渲染出来但放在屏幕外（showPicker 不接受 display:none 的元素） */
+  #fileSect{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;overflow:hidden;border:0;padding:0}
+  .drop-mask{
+    position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;
+    pointer-events:none;background:rgba(8,16,28,.55);
+  }
+  .drop-mask.on{display:flex}
+  .drop-mask>div{
+    border:2px dashed #4a86c4;border-radius:16px;padding:24px 32px;
+    color:#cfe6ff;font-size:15px;background:rgba(14,26,42,.88);
+  }
 
   /* 三栏舞台：浮态图 / 稳心图 / 曲线图 */
   .stage{
@@ -166,6 +195,7 @@
 
   <header>
     <h1>⚓ 船舶稳性演示<span>Ship Stability Demo</span></h1>
+    <a class="doc-link" href="doc.html">📄 实验说明</a>
     <p class="sub">二维横剖面 · 坐标系：<b>X</b> 船头（垂直纸面向里）· <b>Y</b> 左舷（屏幕向左）· <b>Z</b> 向上</p>
   </header>
 
@@ -234,6 +264,9 @@
       <button type="button" data-preset="fishing">渔船</button>
       <button type="button" data-preset="barge">内河驳船</button>
       <button type="button" data-preset="yacht">游艇</button>
+      <button type="button" id="btnSect" class="import" title="导入剖面 JSON（剖面交换格式 v1）；也可以把文件直接拖进页面，或 Ctrl+V 粘贴">⇩ 导入剖面</button>
+      <input type="file" id="fileSect" accept=".json,application/json">
+      <span id="sectTag" class="sect-tag" style="display:none">导入剖面<b id="sectName">—</b><button type="button" id="btnSectOff" title="恢复方船模型">×</button></span>
     </div>
   </div>
 
@@ -325,6 +358,170 @@ const el = id => document.getElementById(id);
 /* ================= 模型参数 ================= */
 const P = { L: 80, B: 12, D: 8, KG: 3.8, T0: 4.5, rho: 1.025 };
 
+/* ================= 导入剖面（见 剖面交换格式.md） ================= */
+const SECT_KEY = 'shipSectionCustom_v1';
+let CUSTOM = null;        // { name, outer:[[x,z]…], holes:[[[x,z]…]…], A0, KB, Iterm, b, bEq }
+
+// 某高度上的实心区间（外轮廓＋空洞按奇偶配对交点）
+function spansAt(rings, zc){
+  const xs = [];
+  for (const ring of rings){
+    for (let i = 0; i < ring.length; i++){
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const da = a.z - zc, db = b.z - zc;
+      if ((da < 0 && db > 0) || (da > 0 && db < 0)){
+        xs.push(a.x + (b.x - a.x) * (da / (da - db)));
+      }
+    }
+  }
+  xs.sort((p, q) => p - q);
+  const out = [];
+  for (let i = 0; i + 1 < xs.length; i += 2) out.push([xs[i], xs[i + 1]]);
+  return out;
+}
+
+// 环集合的面积与形心：第 1 环为正，其余当洞扣掉
+function massProps(rings){
+  let A = 0, sx = 0, sz = 0;
+  rings.forEach((r, i) => {
+    if (!r || r.length < 3) return;
+    const c = centroid(r);
+    const sg = i === 0 ? 1 : -1;
+    A += sg * c.area; sx += sg * c.area * c.x; sz += sg * c.area * c.z;
+  });
+  if (Math.abs(A) < 1e-12) return { area: 0, x: 0, z: 0 };
+  return { area: A, x: sx / A, z: sz / A };
+}
+
+// 船体坐标（以重心 G 为原点）下的剖面环；导入剖面的 z 从基线算起，减 KG 即可
+function sectionRingsLocal(){
+  if (!CUSTOM){
+    return [[{ x:  P.B / 2, z: -P.KG }, { x:  P.B / 2, z: P.D - P.KG },
+             { x: -P.B / 2, z: P.D - P.KG }, { x: -P.B / 2, z: -P.KG }]];
+  }
+  const sh = -P.KG;
+  return [CUSTOM.outer].concat(CUSTOM.holes)
+    .map(r => r.map(p => ({ x: p[0], z: p[1] + sh })));
+}
+
+// 按当前吃水 T₀ 重算：水下面积、浮心高、水线惯性（给 BM 用）
+function recomputeCustom(){
+  if (!CUSTOM) return;
+  const rings = [CUSTOM.outer].concat(CUSTOM.holes)
+    .map(r => r.map(p => ({ x: p[0], z: p[1] })));
+
+  const f = p => p.z - P.T0;
+  const mb = massProps(rings.map(r => clipPoly(f, r)));
+  CUSTOM.A0 = Math.max(mb.area, 1e-6);
+  CUSTOM.KB = mb.z;
+
+  let spans = spansAt(rings, P.T0);
+  if (!spans.length) spans = spansAt(rings, P.T0 - 1e-4);
+  let Iterm = 0, widest = 0;
+  for (const sp of spans){
+    const w = sp[1] - sp[0], m = (sp[0] + sp[1]) / 2;
+    Iterm += w * w * w / 12 + w * m * m;
+    if (w > widest) widest = w;
+  }
+  CUSTOM.Iterm = Iterm;
+  CUSTOM.b = widest;
+  CUSTOM.bEq = Math.cbrt(12 * Iterm) || widest;
+}
+
+function updateSectUI(){
+  const on = !!CUSTOM;
+  el('sectTag').style.display = on ? '' : 'none';
+  if (on) el('sectName').textContent = CUSTOM.name || '自定义剖面';
+  ['pB', 'pD'].forEach(id => {
+    const i = el(id);
+    i.disabled = on;
+    i.title = on ? '由导入剖面决定；点 × 恢复方船可解锁' : '';
+    i.style.opacity = on ? '.55' : '';
+  });
+}
+
+// 校验并装载；silent 用于开机恢复（不弹提示）
+function applySectionData(data, silent){
+  const err = msg => { if (!silent) flashHint('导入失败：' + msg); return false; };
+
+  if (!data || data.format !== 'ship-section') return err('不是 ship-section 文件');
+  if (data.version !== 1) return err('版本不支持（需要 version 1）');
+  if (data.unit !== 'm') return err('单位必须是 m');
+  const sec = data.section || {};
+  if (!Array.isArray(sec.outer) || sec.outer.length < 3) return err('缺少外轮廓（至少 3 个点）');
+
+  const toPts = arr => (Array.isArray(arr) ? arr : [])
+    .map(p => Array.isArray(p) ? { x: +p[0], z: +p[1] } : null)
+    .filter(p => p && isFinite(p.x) && isFinite(p.z));
+  const outer = toPts(sec.outer);
+  if (outer.length < 3) return err('外轮廓坐标无效');
+  const holes = (Array.isArray(sec.holes) ? sec.holes : []).map(toPts).filter(h => h.length >= 3);
+
+  let zmin = Infinity, zmax = -Infinity, xmin = Infinity, xmax = -Infinity;
+  const scan = r => r.forEach(p => {
+    if (p.z < zmin) zmin = p.z;
+    if (p.z > zmax) zmax = p.z;
+    if (p.x < xmin) xmin = p.x;
+    if (p.x > xmax) xmax = p.x;
+  });
+  scan(outer); holes.forEach(scan);
+  const H = zmax - zmin, Wd = xmax - xmin;
+  if (!(H > 0.01 && Wd > 0.01)) return err('剖面尺寸过小');
+
+  // 最低点对齐到 z = 0（基线）
+  const shift = -zmin;
+  const mv = r => r.map(p => ({ x: p.x, z: p.z + shift }));
+  const o = mv(outer), hs = holes.map(mv);
+
+  // 必须关于 x = 0 对称，否则直立状态本身就有横倾，本模型不处理
+  const c0 = massProps([o].concat(hs));
+  if (Math.abs(c0.x) > 0.005 * Wd)
+    return err('剖面不关于 x=0 对称（形心 x=' + c0.x.toFixed(2) + ' m）；请在绘图工具里打开「关于 Z 轴对称」');
+
+  CUSTOM = {
+    name: (data.meta && data.meta.name) || '导入剖面',
+    outer: o.map(p => [p.x, p.z]),
+    holes: hs.map(r => r.map(p => [p.x, p.z])),
+  };
+
+  const r2 = v => Math.round(v * 100) / 100;
+  const overT = P.T0 > H, overK = P.KG > H;   // 拿新剖面的高度比，不是旧船高
+  P.B = Math.round(Wd * 1000) / 1000;
+  P.D = Math.round(H * 1000) / 1000;
+  P.KG = overK ? r2(P.D * 0.6) : Math.min(P.D, Math.max(0, P.KG));
+  P.T0 = overT ? r2(P.D * 0.5) : Math.min(P.D, Math.max(0.05, P.T0));
+  recomputeCustom();
+  updateSectUI();
+
+  if (!silent){
+    syncInputs();
+    el('heel').value = 0; tgtDeg = 0;
+    if (!rafId) rafId = requestAnimationFrame(animate);
+    applyParams(true);
+    try {
+      localStorage.setItem(SECT_KEY, JSON.stringify({ name: CUSTOM.name, outer: CUSTOM.outer, holes: CUSTOM.holes }));
+    } catch(e){}
+    flashHint('已导入剖面：宽 ' + P.B.toFixed(2) + ' m · 高 ' + P.D.toFixed(2) +
+              ' m · 水下面积 A₀ ' + CUSTOM.A0.toFixed(3) + ' m²' +
+              (overT || overK ? '（吃水/重心已按剖面高度重置）' : ''));
+  }
+  return true;
+}
+
+function clearCustom(redo){
+  if (!CUSTOM) return;
+  CUSTOM = null;
+  try { localStorage.removeItem(SECT_KEY); } catch(e){}
+  updateSectUI();
+  if (redo){
+    el('heel').value = 0; tgtDeg = 0;
+    if (!rafId) rafId = requestAnimationFrame(animate);
+    syncInputs();
+    applyParams(true);
+    flashHint('已恢复方船模型（B ' + P.B.toFixed(2) + ' m · D ' + P.D.toFixed(2) + ' m）');
+  }
+}
+
 /* ================= 几何工具 ================= */
 function rotPt(p, phi){
   const c = Math.cos(phi), s = Math.sin(phi);
@@ -368,16 +565,11 @@ function heelState(phi){
   const sn = Math.sin(phi), cs = Math.cos(phi);
   const nx = -sn, nz = cs;              // 世界“向上”在船体坐标中的方向
 
-  const rect = [
-    { x:  P.B / 2, z: -P.KG },          // 龙骨右
-    { x:  P.B / 2, z: P.D - P.KG },     // 甲板右
-    { x: -P.B / 2, z: P.D - P.KG },     // 甲板左
-    { x: -P.B / 2, z: -P.KG },          // 龙骨左
-  ];
-  const A0 = P.B * P.T0;                // 目标水下面积（排水体积/船长）
+  const rings = sectionRingsLocal();               // [外轮廓, ...空洞]
+  const A0 = CUSTOM ? CUSTOM.A0 : P.B * P.T0;      // 目标水下面积（排水体积/船长）
 
   const fFor = h => (p => nx * p.x + nz * p.z + h);
-  const areaAt = h => centroid(clipPoly(fFor(h), rect)).area;
+  const areaAt = h => massProps(rings.map(r => clipPoly(fFor(h), r))).area;
 
   // A(h) 随 h 单调递减，二分求解
   let lo = -4 * (P.B + P.D), hi = 4 * (P.B + P.D);
@@ -387,32 +579,35 @@ function heelState(phi){
   }
   const hG = (lo + hi) / 2;
 
-  const subLocal = clipPoly(fFor(hG), rect);
-  const B_local = centroid(subLocal);
+  const subRings = rings.map(r => clipPoly(fFor(hG), r));
+  const mb = massProps(subRings);
+  const B_local = { x: mb.x, z: mb.z };
 
   const toWorld = p => {
     const r = rotPt(p, phi);
     return { x: r.x, z: r.z + hG };
   };
-  const hullWorld = rect.map(toWorld);
-  const subWorld = subLocal.map(toWorld);
-  const B_world = centroid(subWorld);
+  const hullRings = rings.map(r => r.map(toWorld));
+  const subWorld = subRings.map(r => (r.length > 2 ? r.map(toWorld) : []));
+  const B_world = massProps(subWorld);
 
   let zmin = Infinity, zmax = -Infinity;
-  hullWorld.forEach(p => {
+  hullRings.forEach(r => r.forEach(p => {
     if (p.z < zmin) zmin = p.z;
     if (p.z > zmax) zmax = p.z;
-  });
+  }));
 
-  return { phi, sn, cs, hG, subLocal, subWorld, hullWorld, B_local, B_world, zmin, zmax };
+  return { phi, sn, cs, hG, subRings, subWorld, hullRings, B_local, B_world, zmin, zmax };
 }
 
 // 稳心：浮力作用线与船中线 (x = 0) 的交点
 function metacenter(st){
   const sn = st.sn, cs = st.cs;
   if (Math.abs(sn) < 1e-7){
-    // 正浮极限：BM = I / V = B² / (12 T₀)
-    return { x: 0, z: st.B_local.z + (P.B * P.B) / (12 * Math.max(P.T0, 1e-6)) };
+    // 正浮极限：BM = I / ∇ = b³ / (12 A₀)；方船时就是 B²/(12T₀)
+    const A0 = Math.max(CUSTOM ? CUSTOM.A0 : P.B * P.T0, 1e-9);
+    const b  = CUSTOM ? CUSTOM.bEq : P.B;
+    return { x: 0, z: st.B_local.z + (b * b * b) / (12 * A0) };
   }
   return { x: 0, z: st.B_local.z + st.B_local.x * cs / sn };
 }
@@ -437,6 +632,21 @@ function drawPoly(ctx, pts, fill, stroke, lw){
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
   ctx.closePath();
   if (fill){ ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1.5; ctx.stroke(); }
+}
+
+// 一次画一组环：外轮廓＋空洞按 even-odd 填充，空洞不会盖住填充
+function drawRings(ctx, rings, V, fill, stroke, lw){
+  const rs = (rings || []).filter(r => r && r.length > 2);
+  if (!rs.length) return;
+  ctx.beginPath();
+  for (const r of rs){
+    const pts = r.map(q => V.p(q.x, q.z));
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+  if (fill){ ctx.fillStyle = fill; ctx.fill('evenodd'); }
   if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1.5; ctx.stroke(); }
 }
 
@@ -540,11 +750,7 @@ function computeBounds(){
   const L = { xmin: 0, xmax: 0, zmin: 0, zmax: 0 };
   // 右图：直立船体 + 各倾角下的稳心 M
   const R = { xmin: 0, xmax: 0, zmin: 0, zmax: 0 };
-  const hull = [
-    { x:  P.B / 2, z: -P.KG }, { x:  P.B / 2, z: P.D - P.KG },
-    { x: -P.B / 2, z: P.D - P.KG }, { x: -P.B / 2, z: -P.KG },
-  ];
-  hull.forEach(p => {
+  sectionRingsLocal()[0].forEach(p => {
     if (p.x < R.xmin) R.xmin = p.x;
     if (p.x > R.xmax) R.xmax = p.x;
     if (p.z < R.zmin) R.zmin = p.z;
@@ -553,12 +759,12 @@ function computeBounds(){
 
   for (let d = -90; d <= 90; d += 3){
     const st = heelState(d * D2R);
-    st.hullWorld.forEach(p => {
+    st.hullRings.forEach(r => r.forEach(p => {
       if (p.x < L.xmin) L.xmin = p.x;
       if (p.x > L.xmax) L.xmax = p.x;
       if (p.z < L.zmin) L.zmin = p.z;
       if (p.z > L.zmax) L.zmax = p.z;
-    });
+    }));
     if (st.hG < L.zmin) L.zmin = st.hG;
     if (st.hG > L.zmax) L.zmax = st.hG;
 
@@ -610,11 +816,9 @@ function drawFloat(st){
   wg.addColorStop(1, 'rgba(26,74,140,0.05)');
   ctx.fillStyle = wg; ctx.fillRect(0, wy, W, H - wy);
 
-  // 船体与水下部分
-  drawPoly(ctx, st.hullWorld.map(p => V.p(p.x, p.z)), C.hullFill, C.hullLine, 2.2);
-  if (st.subWorld.length > 2)
-    drawPoly(ctx, st.subWorld.map(p => V.p(p.x, p.z)), C.subFill, C.subLine, 1.6);
-
+  // 船体与水下部分（支持带空洞的导入剖面）
+  drawRings(ctx, st.hullRings, V, C.hullFill, C.hullLine, 2.2);
+  drawRings(ctx, st.subWorld, V, C.subFill, C.subLine, 1.6);
   // 水线
   ctx.strokeStyle = C.waterline; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(0, wy + 0.5); ctx.lineTo(W, wy + 0.5); ctx.stroke();
@@ -715,14 +919,9 @@ function drawMeta(st){
   ctx.closePath(); ctx.fill();
 
   // 船体
-  const hull = [
-    { x:  P.B / 2, z: -P.KG }, { x:  P.B / 2, z: P.D - P.KG },
-    { x: -P.B / 2, z: P.D - P.KG }, { x: -P.B / 2, z: -P.KG },
-  ];
-  drawPoly(ctx, hull.map(p => V.p(p.x, p.z)), C.hullFill, C.hullLine, 2.2);
-
-  const sub = clipPoly(f, hull);
-  if (sub.length > 2) drawPoly(ctx, sub.map(p => V.p(p.x, p.z)), C.subFill, C.subLine, 1.6);
+  const rings = sectionRingsLocal();
+  drawRings(ctx, rings, V, C.hullFill, C.hullLine, 2.2);
+  drawRings(ctx, rings.map(r => clipPoly(f, r)), V, C.subFill, C.subLine, 1.6);
   const B = st.B_local;
   const M = metacenter(st);
 
@@ -818,10 +1017,12 @@ function fixed(v, d){
 }
 
 function updateReadout(st, deg){
-  const vol = P.L * P.B * P.T0;
+  const A0 = CUSTOM ? CUSTOM.A0 : P.B * P.T0;
+  const b  = CUSTOM ? CUSTOM.bEq : P.B;
+  const vol = P.L * A0;
   const disp = vol * P.rho;
-  const KB = P.T0 / 2;
-  const BM0 = (P.B * P.B) / (12 * P.T0);
+  const KB = CUSTOM ? CUSTOM.KB : P.T0 / 2;
+  const BM0 = (b * b * b) / (12 * Math.max(A0, 1e-9));
   const GM = KB + BM0 - P.KG;
 
   el('fKB').textContent = KB.toFixed(2) + ' m';
@@ -839,9 +1040,11 @@ function updateReadout(st, deg){
 
   // BM₀ 计算过程：I / ∇
   const q = v => String(Math.round(v * 100) / 100);
-  const Ixx = (P.L * Math.pow(P.B, 3)) / 12;
-  el('bcNumI').innerHTML = '<span class="tx">' + q(P.L) + '×' + q(P.B) + '<sup>3</sup></span>';
-  el('bcDenV').textContent = q(P.L) + '×' + q(P.B) + '×' + q(P.T0);
+  const Ixx = (P.L * Math.pow(b, 3)) / 12;
+  el('bcNumI').innerHTML = '<span class="tx">' + q(P.L) + '×' + q(b) + '<sup>3</sup></span>';
+  el('bcDenV').textContent = CUSTOM
+    ? q(P.L) + '×' + q(A0)
+    : q(P.L) + '×' + q(P.B) + '×' + q(P.T0);
   el('bcI').innerHTML = '<span class="tx">' + q(Ixx) + ' m<sup>4</sup></span>';
   el('bcV').innerHTML = '<span class="tx">' + q(vol) + ' m<sup>3</sup></span>';
   el('bcBM').textContent = (Ixx / vol).toFixed(2) + ' m';
@@ -1203,11 +1406,14 @@ function readNum(id, def, min, max){
 
 function applyParams(rewrite){
   P.L   = readNum('pL',   P.L,   0.5, 1e5);
-  P.B   = readNum('pB',   P.B,   0.2, 1e4);
-  P.D   = readNum('pD',   P.D,   0.2, 1e4);
+  if (!CUSTOM){                       // 导入模式下 B/D 由剖面决定
+    P.B = readNum('pB', P.B, 0.2, 1e4);
+    P.D = readNum('pD', P.D, 0.2, 1e4);
+  }
   P.KG  = Math.min(P.D, readNum('pKG', P.KG, 0, 1e4));
   P.T0  = Math.min(P.D, readNum('pT',  P.T0, 0.05, 1e4));
   P.rho = readNum('pRho', P.rho, 0.001, 100);
+  if (CUSTOM) recomputeCustom();      // 吃水变了，水下面积跟着变
 
   if (rewrite){
     el('pKG').value = P.KG;
@@ -1305,6 +1511,7 @@ document.querySelectorAll('#presets button').forEach(btn => {
   btn.addEventListener('click', function(){
     const p = PRESETS[this.dataset.preset];
     if (!p) return;
+    if (CUSTOM) clearCustom(false);          // 预设一律回到方船
     const wasTracing = charts.some(c => c.status === 'active' && Object.keys(c.pts).length);
     P.L = p.L; P.B = p.B; P.D = p.D; P.KG = p.KG; P.T0 = p.T0; P.rho = p.rho;
     syncInputs();
@@ -1316,6 +1523,84 @@ document.querySelectorAll('#presets button').forEach(btn => {
               ' · KG ' + p.KG + ' · T₀ ' + p.T0 + ' m' + (wasTracing ? '（原曲线已定格）' : ''));
     this.blur();
   });
+});
+
+/* 导入剖面（剖面交换格式 v1）：按钮 / 拖拽 / 粘贴 三个入口 */
+function loadSectionText(text, name){
+  let data = null;
+  try { data = JSON.parse(text); } catch(e){ data = null; }
+  if (!data) { flashHint('导入失败：JSON 解析错误'); return false; }
+  if (!(data.meta && data.meta.name) && name){
+    data.meta = data.meta || {};
+    data.meta.name = name;
+  }
+  return applySectionData(data, false);
+}
+
+function readSectionFile(file){
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = function(){
+    loadSectionText(String(rd.result), (file.name || '导入剖面').replace(/\.json$/i, ''));
+  };
+  rd.readAsText(file);
+}
+
+let pickAt = 0;
+el('btnSect').addEventListener('click', function(){
+  const now = Date.now();
+  if (now - pickAt < 1200) return;        // 防止连点弹出两个对话框
+  pickAt = now;
+  const inp = el('fileSect');
+  // showPicker 直接唤起，不必经过合成 click；失败再退回 click()
+  try {
+    if (typeof inp.showPicker === 'function'){ inp.showPicker(); return; }
+  } catch(e){}
+  inp.click();
+});
+el('fileSect').addEventListener('change', function(){
+  const f = this.files && this.files[0];
+  if (f) readSectionFile(f);
+  this.value = '';
+});
+el('btnSectOff').addEventListener('click', () => clearCustom(true));
+
+// 拖拽导入
+const dropMask = document.createElement('div');
+dropMask.className = 'drop-mask';
+dropMask.innerHTML = '<div>松开即可导入剖面 JSON</div>';
+document.body.appendChild(dropMask);
+let dragDepth = 0;
+const hasFiles = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0);
+
+window.addEventListener('dragenter', e => {
+  if (!hasFiles(e)) return;
+  dragDepth++;
+  dropMask.classList.add('on');
+});
+window.addEventListener('dragover', e => {
+  if (hasFiles(e)) e.preventDefault();     // 不拦下来浏览器会直接打开文件
+});
+window.addEventListener('dragleave', e => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) dropMask.classList.remove('on');
+});
+window.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  dropMask.classList.remove('on');
+  readSectionFile(e.dataTransfer.files && e.dataTransfer.files[0]);
+});
+
+// 粘贴导入（焦点在输入框里时不抢）
+window.addEventListener('paste', e => {
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  const t = e.clipboardData && e.clipboardData.getData('text');
+  if (!t || t.indexOf('"ship-section"') < 0) return;
+  e.preventDefault();
+  loadSectionText(t, '剪贴板剖面');
 });
 
 /* 曲线按钮 */
@@ -1397,6 +1682,18 @@ function boot(){
     P.KG = Math.min(P.D, Math.max(0, P.KG));
     P.T0 = Math.min(P.D, Math.max(0.05, P.T0));
   }
+  // 开机恢复上次导入的剖面
+  try {
+    const rawS = localStorage.getItem(SECT_KEY);
+    if (rawS){
+      const d = JSON.parse(rawS);
+      if (d && Array.isArray(d.outer)) applySectionData({
+        format: 'ship-section', version: 1, unit: 'm',
+        section: { outer: d.outer, holes: d.holes || [] },
+        meta: { name: d.name }
+      }, true);
+    }
+  } catch(e){}
   syncInputs();
   layoutViews();
 

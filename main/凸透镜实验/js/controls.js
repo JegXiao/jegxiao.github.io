@@ -30,7 +30,7 @@ window.LSCTRL = (function () {
 
   let canvas = null;
 
-  const HANDLED = ['w','a','s','d',' ','shift','q','e','1','2','3','z','x','c','b','n','m','o','[',']'];
+  const HANDLED = ['w','a','s','d',' ','shift','q','e','1','2','3','z','x','c','b','n','m','o','g','[',']'];
 
   function activity() {
     if (hooks.onActivity) hooks.onActivity();
@@ -68,6 +68,10 @@ window.LSCTRL = (function () {
       }
       if (k === 'o') {                                   // 找回视角：对准导轨 0 点
         recenter();
+        return;
+      }
+      if (k === 'g') {                                   // 光路图 CPU / GPU 切换
+        if (hooks.onMapMode) hooks.onMapMode();
         return;
       }
       if (k === '[' || k === ']') {
